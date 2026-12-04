@@ -38,6 +38,17 @@ SAA取得済み・実務経験少なめの前提で、SAP-C03（2026-11-17〜）
 | [week3-day5-dynamodb-s3.md](week3-day5-dynamodb-s3.md) | Day 5（11/27）：DynamoDBとS3の設計 — パーティションキー設計、ストレージクラスとライフサイクル、週末ハンズオンの準備メモ |
 | [week3-weekend-hands-on-runbook.md](week3-weekend-hands-on-runbook.md) | 週末ハンズオン・ランブック（11/28 S3→Lambda→DynamoDBの部品確認・11/29 Step Functionsでつないで失敗も確認）— 検証手順と片付けチェックリスト |
 
+### 第4週（11/30〜12/6）：セキュリティ／コンプライアンス／ガバナンスの深掘り
+
+| シート | 内容 |
+| --- | --- |
+| [week4-kickoff.md](week4-kickoff.md) | 第4週キックオフ — 分野②の深掘り、IAM・KMS・ネットワーク・検出・統治、週末はKMS暗号化S3＋最小権限IAM＋Config検出のハンズオン |
+| [week4-day1-iam-deep-dive.md](week4-day1-iam-deep-dive.md) | Day 1（11/30）：IAMの深掘り — 評価ロジック、フェデレーション、ABAC |
+| [week4-day2-encryption-kms.md](week4-day2-encryption-kms.md) | Day 2（12/1）：暗号化と鍵管理 — KMS、マルチリージョンキー、ポスト量子暗号 |
+| [week4-day3-network-security.md](week4-day3-network-security.md) | Day 3（12/2）：ネットワークセキュリティ — WAF、Shield、Firewall Manager、VPCエンドポイント |
+| [week4-day4-detection-audit.md](week4-day4-detection-audit.md) | Day 4（12/3）：検出と監査 — CloudTrail、Config、GuardDuty、Security Hub |
+| [week4-day5-compliance-governance.md](week4-day5-compliance-governance.md) | Day 5（12/4）：コンプライアンスとガバナンスの総仕上げ — Control Tower、Audit Manager、Artifact、週末ハンズオンの準備メモ |
+
 ## 進め方
 
 - 各Dayシートは60分フォーマット（読む＋問題＋振り返り）です。
