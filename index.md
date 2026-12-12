@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # AWS SAP-C03 学習ノート
 
 SAA取得済み・実務経験少なめの前提で、SAP-C03（2026-11-17〜）合格を目指す学習記録です。受験目標：2027年2月中旬（2/8〜14の週）。平日1時間＋週末3〜4時間のペースで進めています。
@@ -66,3 +76,82 @@ SAA取得済み・実務経験少なめの前提で、SAP-C03（2026-11-17〜）
 - 各Dayシートは60分フォーマット（読む＋問題＋振り返り）です。
 - ハンズオンの前には予算アラートの確認、後にはリソース削除とCost Explorer確認をします。
 - 診断の分野別スコアが分かり次第、弱い分野を前に倒して計画を組み替えます。
+
+</div>
+
+<div class="lang-en" markdown="1">
+
+# AWS SAP-C03 Study Notes
+
+Study notes aimed at passing SAP-C03 (from 2026-11-17), written from the standpoint of someone who has passed SAA but has limited hands-on AWS experience. Exam target: mid-February 2027 (the week of 2/8–14). Pace: 1 hour on weekdays plus 3–4 hours on weekends.
+
+- Exam format: 75 questions, 180 minutes, exam fee 300 USD, available in Japanese, passing score 720/1,000 (as stated in the official SAP-C03 guide; to be confirmed at booking)
+- Domain weighting: ① Architecture design and implementation 25% / ② Security, compliance and governance 25% / ③ Cost optimization 15% / ④ Resilience, migration and business continuity 15% / ⑤ Operational excellence and automation 20%
+- Note: these are personal study notes, not official exam questions. They contain no credentials or similar information.
+
+## Contents
+
+### Week 1 (11/9–15): Baseline diagnostic and preparation
+
+| Sheet | Contents |
+| --- | --- |
+| [week1-diagnostic.md](week1-diagnostic.md) | Baseline diagnostic mini-questions (10 questions) — check weak spots with per-domain scores across the 5 domains |
+| [week1-hands-on-budget-setup.md](week1-hands-on-budget-setup.md) | Budget guardrails for the hands-on account (about 10 minutes) — monthly budget in Budgets with notifications at 50% / 80% / 100% plus forecast 100% |
+
+### Week 2 (11/16–22): Organizations / SCP and networking
+
+| Sheet | Contents |
+| --- | --- |
+| [week2-kickoff.md](week2-kickoff.md) | Week 2 kickoff — this week's theme and the weekday/weekend plan |
+| [week2-day1-organizations-scp.md](week2-day1-organizations-scp.md) | Day 1 (11/16): Organizations and SCP — OU design, SCP evaluation logic |
+| [week2-day2-scp-examples.md](week2-day2-scp-examples.md) | Day 2 (11/17): SCP examples — region restriction, encryption enforcement, impact on the root user |
+| [week2-day3-vpc-lattice.md](week2-day3-vpc-lattice.md) | Day 3 (11/19): VPC Lattice — service networks, the two-layer structure of IAM authentication, comparison with PrivateLink and others |
+| [week2-day4-hybrid-dns.md](week2-day4-hybrid-dns.md) | Day 4 (11/20): Hybrid connectivity and DNS — Direct Connect / Site-to-Site VPN, Route 53 Resolver |
+| [week2-weekend-hands-on-runbook.md](week2-weekend-hands-on-runbook.md) | Weekend hands-on runbook (11/21 SCP, 11/22 VPC Lattice) — verification steps for today/tomorrow and cleanup checklist |
+
+### Week 3 (11/23–29): Compute / serverless and data design
+
+| Sheet | Contents |
+| --- | --- |
+| [week3-kickoff.md](week3-kickoff.md) | Week 3 kickoff — Lambda, ECS / EKS, Step Functions, Aurora / RDS, DynamoDB / S3, and a serverless pipeline hands-on on the weekend |
+| [week3-day1-lambda-serverless.md](week3-day1-lambda-serverless.md) | Day 1 (11/23): Lambda / serverless basics — the 15-minute limit, retries and idempotency for synchronous, asynchronous and stream invocations |
+| [week3-day2-ecs-eks-fargate.md](week3-day2-ecs-eks-fargate.md) | Day 2 (11/24): ECS / EKS and Fargate — task execution role vs. task role, choosing a launch type |
+| [week3-day3-stepfunctions-eventbridge-sqs-sns.md](week3-day3-stepfunctions-eventbridge-sqs-sns.md) | Day 3 (11/25): Step Functions / EventBridge / SQS / SNS — Standard vs. Express, Retry / Catch, selection table |
+| [week3-day4-aurora-rds.md](week3-day4-aurora-rds.md) | Day 4 (11/26): Aurora / RDS — Multi-AZ and read replicas, Serverless v2, Global Database |
+| [week3-day5-dynamodb-s3.md](week3-day5-dynamodb-s3.md) | Day 5 (11/27): DynamoDB and S3 design — partition key design, storage classes and lifecycle, preparation notes for the weekend hands-on |
+| [week3-weekend-hands-on-runbook.md](week3-weekend-hands-on-runbook.md) | Weekend hands-on runbook (11/28 component checks for S3→Lambda→DynamoDB, 11/29 connect with Step Functions and verify failure cases too) — verification steps and cleanup checklist |
+
+### Week 4 (11/30–12/6): Deep dive into security / compliance / governance
+
+| Sheet | Contents |
+| --- | --- |
+| [week4-kickoff.md](week4-kickoff.md) | Week 4 kickoff — deep dive into domain ②: IAM, KMS, networking, detection, governance; weekend hands-on with KMS-encrypted S3 + least-privilege IAM + Config detection |
+| [week4-day1-iam-deep-dive.md](week4-day1-iam-deep-dive.md) | Day 1 (11/30): IAM deep dive — evaluation logic, federation, ABAC |
+| [week4-day2-encryption-kms.md](week4-day2-encryption-kms.md) | Day 2 (12/1): Encryption and key management — KMS, multi-Region keys, post-quantum cryptography |
+| [week4-day3-network-security.md](week4-day3-network-security.md) | Day 3 (12/2): Network security — WAF, Shield, Firewall Manager, VPC endpoints |
+| [week4-day4-detection-audit.md](week4-day4-detection-audit.md) | Day 4 (12/3): Detection and audit — CloudTrail, Config, GuardDuty, Security Hub |
+| [week4-day5-compliance-governance.md](week4-day5-compliance-governance.md) | Day 5 (12/4): Compliance and governance wrap-up — Control Tower, Audit Manager, Artifact, preparation notes for the weekend hands-on |
+| [week4-weekend-hands-on-runbook.md](week4-weekend-hands-on-runbook.md) | Weekend hands-on runbook (12/5–6 KMS-encrypted S3 + least-privilege IAM + Config detection) — verification steps and cleanup checklist |
+
+### Week 5 (12/7–13): Integrating domains ①② — solidifying the decision axes
+
+| Sheet | Contents |
+| --- | --- |
+| [week5-kickoff.md](week5-kickoff.md) | Week 5 kickoff — final week of domain ①② input, integrating multi-account + data + compute + defense; weekend: oral recitation of the checkpoints and re-taking the 10 diagnostic questions |
+| [week5-day1-multi-account-network.md](week5-day1-multi-account-network.md) | Day 1 (12/7): Integrated multi-account + network design — OU design, shared services account, choosing among Transit Gateway / VPC peering / PrivateLink |
+| [week5-day2-data-architecture-decisions.md](week5-day2-data-architecture-decisions.md) | Day 2 (12/8): Data architecture decisions — how to choose among Aurora / DynamoDB / S3, multi-Region, caching |
+| [week5-day3-compute-architecture-decisions.md](week5-day3-compute-architecture-decisions.md) | Day 3 (12/9): Compute architecture decisions — how to choose among Lambda / ECS·EKS / EC2, scaling and cost trade-offs |
+| [week5-day4-defense-in-depth.md](week5-day4-defense-in-depth.md) | Day 4 (12/10): Defense in depth — one public web app scenario, from WAF / Shield → networking → IAM → KMS → detection and recording |
+| [week5-day5-domains-1-2-review.md](week5-day5-domains-1-2-review.md) | Day 5 (12/11): Domains ①② wrap-up — integrated scenario questions and self-scoring, creating weakness notes, weekend wrap-up plan |
+
+## How this works
+
+- Each Day sheet follows a 60-minute format (read + questions + reflection).
+- Before a hands-on, check the budget alert; afterwards, delete the resources and check Cost Explorer.
+- Once the per-domain diagnostic scores are known, the plan will be rearranged to bring weak domains forward.
+
+</div>
+
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

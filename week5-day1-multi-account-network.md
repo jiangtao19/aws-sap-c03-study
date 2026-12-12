@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第5週 Day 1（月 12/7）学習シート：マルチアカウント＋ネットワークの統合設計
 
 所要：60分（復習10分＋概念・実行モデル25分＋使い分け10分＋問題15分）。分野①（アーキテクチャ設計と実装）と分野②（セキュリティ／コンプライアンス／ガバナンス）の統合。第5週の初日で、第2〜4週の要素を「1つのアーキテクチャ」として組み立てる。週末（12/12〜13）の分野①②総仕上げの土台にもなる。
@@ -72,3 +82,86 @@
 - 第2週：`week2-day1-organizations-scp.md`（Organizations の骨格、SCP の評価ロジック）、`week2-day3-vpc-lattice.md`（VPC Lattice。サービス間接続のもう1つの選択肢）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 5 Day 1 (Mon 12/7) Study Sheet: Integrated Multi-Account + Network Design
+
+Time required: 60 minutes (review 10 min + concepts/execution model 25 min + choosing between options 10 min + questions 15 min). This integrates Domain 1 (architecture design and implementation) and Domain 2 (security / compliance / governance). It is the first day of Week 5, assembling the elements from Weeks 2–4 into "one architecture." It also lays the groundwork for the Domains 1–2 wrap-up over the weekend (12/12–13).
+
+## 0. Review: Connecting to Weeks 2–4 (10 min)
+
+- Week 2 was about "the skeleton of the organization." The OU design and SCPs in Organizations are "organization-level guardrails (upper limits)," and they do not apply to the management account.
+- Week 4 was about "the governance mechanism." Control Tower is the foundation of the landing zone, Audit Manager is the evidence, and Artifact is the certificate. The three layers of prevention, detection, and recording are run as an organization.
+- Today we put "networking and shared services" on top of that skeleton and governance. The keywords are "**shared services account**," "**Transit Gateway**," and "**PrivateLink**." On the exam, "what goes in which account" and "which connectivity method to choose" are tested more than knowledge of individual services.
+- Today's core takeaway is "**separate what you isolate from what you share**." What you isolate is "responsibility and blast radius"; what you share is "the heavy things and the things everyone uses."
+
+## 1. The Multi-Account Skeleton: Separating OUs, Shared Services, and Networking (15 min)
+
+**The purpose of multi-account is isolation and governance.** If you put everything in one account, a developer's mistake directly affects production, and audit evidence gets mixed together. When you separate accounts, the IAM boundary becomes the "boundary of responsibility."
+
+- **Standard OU design**: **Security OU** (log archive account, audit account — the two dedicated accounts Control Tower creates), **Infrastructure OU** (for shared services: shared infrastructure such as networking, DNS, and CI/CD), **Workloads OU** (for production; stricter governance), **Sandbox OU** (for development and experimentation; looser governance). You vary the SCPs and Control Tower controls by OU. "Strict for production, loose for experimentation" is only possible because you separate by OU (Week 4 Day 5).
+- The **shared services account** is an account that gathers the infrastructure everyone uses in one place. Examples of what goes there: a shared VPC (the Transit Gateway hub), shared DNS (Route 53 private hosted zones), shared ECR/Artifact repositories, and centralized log aggregation (delegated administrator for Security Hub/GuardDuty). There are two reasons to share. 1. **Build heavy things only once** (don't create a Transit Gateway or NAT gateway per account). 2. **Centralize governance in one place** (logs and audit evidence collect in one place).
+- **Where to draw the line between what to share and what to isolate**: share "infrastructure" (networking, DNS, logs, auditing); isolate "workloads" (development vs. production, each team's applications). Separating workloads keeps one workload's failure or misconfiguration from spreading to other workloads (reducing the blast radius). On the exam, "we want to separate development and production" → separate the accounts; "we want the DNS everyone uses in one place" → shared services account.
+- **Sharing resources across accounts**: with Resource Access Manager (RAM), you can share a Transit Gateway, subnets, Route 53 zones, and more with other accounts. A shared resource can be "used" from the other account, but "ownership" remains with the sharing side. Separating ownership from use is the basic pattern of multi-account.
+
+## 2. Cross-Account Networking: Transit Gateway / VPC Peering / PrivateLink (10 min)
+
+Once accounts (and VPCs) are separated, the next question is "how to connect them." The three methods have different roles.
+
+- **VPC peering**: connects two VPCs directly, one-to-one. It is simple to set up, but it has **no transitivity**. Even if you peer A with B and A with C, B and C are not connected. Every time you add a VPC, the number of peering combinations grows as n(n-1)/2. It cannot connect VPCs with overlapping CIDRs. It fits when "there are 2–3 VPCs and you only want to connect fixed combinations." On the exam, "the number of VPCs grew and peering exploded" → Transit Gateway.
+- **Transit Gateway**: connects multiple VPCs and on-premises networks in a hub-and-spoke topology. **It is transitive.** Spokes connect to each other through the hub. By separating route tables, you can separate development and production traffic (for example, don't put a route to production in the development route table). Because it centralizes connectivity, the standard practice is to place it in the shared services account. Pricing is per attachment plus data processed, so it tends to be more expensive than peering. It fits when "there are many VPCs," "you also want to connect on-premises," or "you want to control traffic paths centrally."
+- **VPC endpoints and PrivateLink**: mechanisms for reaching AWS services or services in other accounts from inside a VPC without going out to the internet. An **interface endpoint** (PrivateLink) creates an ENI inside your VPC and reaches the service over a private IP. A **gateway endpoint** is only for S3 and DynamoDB and is added to the route table. PrivateLink is also used when you want to "**call a service in another account privately from your own VPC**." The service provider creates an endpoint service in front of an NLB, and the consumer creates an interface endpoint. On the exam, "we want to reach S3 without going through the internet" → gateway endpoint; "we want to call another account's API privately" → PrivateLink.
+- **Choosing among the three**: for a "mesh" between VPCs, Transit Gateway; for a "direct connection" between two VPCs, peering; for a "private path" to a service, PrivateLink/endpoints. Transit Gateway and PrivateLink are sometimes combined (for example, calling a service in the shared services VPC from each VPC via Transit Gateway).
+
+| Method | What it connects | Transitivity | When it fits |
+|---|---|---|---|
+| VPC peering | VPC to VPC, one-to-one | No | Few VPCs, fixed combinations |
+| Transit Gateway | Multiple VPCs + on-premises, hub-and-spoke | Yes | Many VPCs, want central control of traffic paths |
+| PrivateLink / interface endpoint | VPC → service (including other accounts) | — | Want to call a service privately |
+| Gateway endpoint | VPC → S3 / DynamoDB | — | Want to reach S3/DynamoDB without going through the internet |
+
+## 3. Design Decision Axes: Isolation, Sharing, Cost, Operations (10 min)
+
+Integrated design questions are decided not by service names but by "what you prioritize." Organize them along four axes.
+
+- **Isolation (blast radius)**: keep failures and mistakes from spreading. Separate development and production by account, separate networking by route table, and narrow permissions with SCPs and IAM policies (Week 4 Day 1). The stronger the isolation, the more boundaries you have to manage.
+- **Sharing (eliminating duplication)**: build heavy infrastructure only once. Gather Transit Gateway, shared DNS, and centralized log aggregation in the shared services account. Share too much, and a failure of the shared infrastructure spreads everywhere (the shared infrastructure itself needs fault tolerance).
+- **Cost**: Transit Gateway is billed per attachment and by data processed, so it tends to be more expensive than VPC peering. A NAT gateway, if shared, costs only one gateway's price, but a failure of the shared infrastructure spreads everywhere. Cost and isolation are a trade-off. "We just want it cheap" → peering; "we want management to be easy" → Transit Gateway. This framing also appears on the exam.
+- **Operations (governance)**: the more accounts you have, the more you need a governance mechanism. Template account creation with Control Tower Account Factory, and govern by OU with SCPs and controls (Week 4 Day 5). Network changes are also managed centrally by the people responsible for the shared services account. On the exam, "accounts multiplied and configurations became inconsistent" → Account Factory; "we want to control traffic paths centrally" → Transit Gateway.
+
+## 4. Mini-Questions (15 min, answers below)
+
+**Q1**: There are three accounts: development, production, and shared services. You want a Lambda function in the development account to read an S3 object in the production account that is encrypted with KMS. Explain what to write in each of the key policy, IAM policy, bucket policy, and SCP, and why writing in only one place is not enough.
+
+**Q2**: In an organization with 100 accounts and 50 VPCs, you want to connect all VPCs to one shared services VPC. Choose between VPC peering and Transit Gateway, and explain your choice in terms of the difference in transitivity and operational cost.
+
+**Q3**: You want to call an internal API placed in the shared services account privately from the VPCs of each workload account. Traffic must not go through the internet. Which do you use, PrivateLink or Transit Gateway? Explain, including the difference in their roles.
+
+### Answers and Explanations
+
+- **A1**: All four layers are required. 1. In the **bucket policy**, write the development account's Lambda execution role as the principal and allow `s3:GetObject`. 2. In the **IAM policy on the Lambda execution role side**, also allow `s3:GetObject` on the target bucket (for a principal in another account, you need permission on both the resource side and the identity side; Week 4 Day 1). 3. In the **KMS key policy**, allow `kms:Decrypt` for the development account's Lambda execution role (a KMS key cannot be used with an IAM policy alone if the key policy does not allow it; Week 4 Day 2). 4. An **SCP** is not a "permission" but an "upper limit." If the development account's SCP denies `s3:GetObject` or `kms:Decrypt`, the three permissions above still won't let you use it. Confirm that the SCP does not deny it. With only one place written, another layer implicitly denies access and the object cannot be read. The key point is that reading an encrypted S3 object requires both "S3 permission" and "KMS permission" (the same structure as checkpoint question 1 from Week 4).
+- **A2**: Choose **Transit Gateway**. VPC peering has no transitivity, so connecting all 50 VPCs would require 50×49/2 = 1,225 peerings, and operations would break down. With Transit Gateway, each VPC attaches to the hub with just one attachment, and spokes connect through the hub. Separating route tables lets you separate development and production traffic. Pricing is per attachment and by data processed, so it tends to be more expensive than peering, but with 50 VPCs the operational cost savings outweigh that. Placing the hub in the shared services account is the standard practice.
+- **A3**: Use **PrivateLink**. Transit Gateway is a "mesh that connects VPCs to each other," not a mechanism for calling a service. With PrivateLink, the service provider (shared services account) creates an endpoint service in front of an NLB, and the consumer (each workload account) creates an interface endpoint in its own VPC, so the API can be called over a private IP. Traffic does not go through the internet. Transit Gateway may be used to connect the consumer VPCs to the shared services VPC, but the service call itself is PrivateLink's role.
+
+## 5. Review Memo (remaining time)
+
+- Write today's three-line summary in your own words (for example: "Isolate responsibility and blast radius; share heavy infrastructure / Peering is a direct connection with no transitivity, Transit Gateway is a hub with transitivity / Service calls are PrivateLink").
+- Memo for the weekend wrap-up: today's Q1–Q3 overlap with checkpoint questions 1–2 from the kickoff. Check over the weekend whether you can answer them without looking.
+- Tomorrow (Tue 12/8) is data architecture decisions (how to choose among Aurora / DynamoDB / S3). We will turn the Week 3 Day 4–5 content into a decision flow.
+
+## Related
+
+- Weekly plan: `week5-kickoff.md` (Mon 12/7 is integrated multi-account + network design, Tue 12/8 is data architecture decisions, the weekend is the Domains 1–2 wrap-up)
+- Day 1 sheet: `week4-day1-iam-deep-dive.md` (IAM evaluation logic, the three places permissions are needed for cross-account access)
+- Day 2 sheet: `week4-day2-encryption-kms.md` (KMS key policies, envelope encryption)
+- Day 5 sheet: `week4-day5-compliance-governance.md` (Control Tower, OU design, delegated administrator pattern)
+- Week 2: `week2-day1-organizations-scp.md` (the skeleton of Organizations, SCP evaluation logic), `week2-day3-vpc-lattice.md` (VPC Lattice, another option for service-to-service connectivity)
+- Budget alerts: `week1-hands-on-budget-setup.md` (guardrails before hands-on work, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide when booking). Exam fee 300 USD; the SAA 50% voucher expiry has not been reported. Domain scores from the diagnostic test have also not been reported, so we are proceeding in the default order.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

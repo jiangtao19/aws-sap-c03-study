@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第5週 Day 2（火 12/8）学習シート：データアーキテクチャの意思決定
 
 所要：60分（復習10分＋概念・実行モデル25分＋使い分け10分＋問題15分）。分野①（アーキテクチャ設計と実装）と分野③（コスト最適化）の統合。第3週 Day 4〜5 で学んだ Aurora／RDS、DynamoDB、S3 を「どれを選ぶか」の判断フローに落とし込む回で、新しいサービスを覚える回ではない。週末（12/12〜13）の分野①②総仕上げでは、今日の判断フローがそのままチェックポイント3問目（毎秒10万件の書き込み）の答えになる。
@@ -23,7 +33,7 @@
 | データの形 | キー・バリュー（アイテム） | 行と列（JOIN・集計可） | オブジェクト（ファイル） |
 | 取り出し方 | キーで1件ずつ、クエリで範囲 | SQLで柔軟に検索・集計 | キーで1オブジェクトずつ |
 | 書き込みスケール | 毎秒10万件級も可能（パーティション分散が前提） | ライター1台が上限になりやすい | 実質無制限（PUTの並列化はクライアント側） |
-| 一貫性 | 結果整合性が既定、強整合性読み取りも選べる | ライター経由なら強い一貫性、レプリカは結果整合性 | 強い一貫性（読み書きとも、2000年12月以降） |
+| 一貫性 | 結果整合性が既定、強整合性読み取りも選べる | ライター経由なら強い一貫性、レプリカは結果整合性 | 強い一貫性（読み書きとも、2020年12月以降） |
 | 向く場面 | セッション、注文、IoT、キー単位の高速アクセス | 複雑な検索・集計・トランザクション | 静的ファイル、データレイク、バックアップ、アーカイブ |
 
 - **試験の見分け方**：「キーで引く・ミリ秒・スケールが読めない」→ DynamoDB。「SQLで集計・JOIN・トランザクション」→ Aurora／RDS。「ファイルそのものを置く」→ S3。「毎秒10万件の書き込み」→ DynamoDB で、パーティションキーを分散させること（第3週 Day 5 の Q2：パーティションキーを「注文日」にするとホットパーティションになる）。
@@ -81,3 +91,97 @@
 - Day 3 シート：`week3-day3-stepfunctions-eventbridge-sqs-sns.md`（冪等性、条件付き書き込み）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
+
+</div>
+
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 5 Day 2 (Tue 12/8) Study Sheet: Data Architecture Decisions
+
+Time: 60 minutes (review 10 min + concepts / execution model 25 min + choosing between options 10 min + questions 15 min). Integration of Domain 1 (architecture design and implementation) and Domain 3 (cost optimization). This session turns Aurora / RDS, DynamoDB, and S3, covered in Week 3 Day 4-5, into a decision flow for "which one to choose"; it is not a session for memorizing new services. In the weekend (12/12-13) wrap-up of Domains 1 and 2, today's decision flow becomes the answer to checkpoint question 3 (100,000 writes per second) as-is.
+
+## 0. Review: Connecting to Week 3 Day 4-5 (10 min)
+
+- Day 4 key points: Aurora / RDS is for "flexible search, aggregation, and transactions with SQL." Multi-AZ is about "not going down," read replicas are about "reading fast," Serverless v2 is about "matching the load," and Global Database is about "low-latency reads from another region + DR."
+- Day 5 key points: DynamoDB is for "fetching one item at a time by key, in milliseconds, with unpredictable scale." S3 is for "storing files, static delivery, and long-term storage," and you choose the storage class by access frequency.
+- Yesterday's Day 1 key points: what you separate is "responsibility and blast radius," and what you share is "heavy infrastructure." Data is the same: what you separate is "access patterns," and what you share is "caches and read paths."
+- The core of today's memorization is "**Ask about the access pattern first. Don't start from the service name**." Exam questions are presented not by service name but by conditions: "how many requests per second," "where do you read from," "do you read right after writing," and "how stale is acceptable." If you can break the conditions down into four, the service to choose is almost decided.
+
+## 1. Decision Flow: Four Questions (15 min)
+
+Four questions to ask in order when choosing a data store.
+
+- **Q1: What is the shape of the data?** Rows and columns, needing JOINs, aggregation, and complex conditional search → Aurora / RDS. Key-value, fetching one item at a time → DynamoDB. The file itself (images, videos, logs, backups) → S3. Once the shape is decided, the candidates narrow to one or two.
+- **Q2: What is the access pattern?** "One item at a time by key, in milliseconds" → DynamoDB. "Search flexibly with SQL" → Aurora / RDS. "Frequently read static files" → S3 + CloudFront. "100,000 writes per second" → DynamoDB (a single Aurora writer tends to hit a ceiling). "Reads overwhelmingly outnumber writes" → add read replicas or a cache.
+- **Q3: What about consistency?** If a read right after a write must not see a stale value (strong consistency) → have the writer serve the read, or use DynamoDB strongly consistent reads. If some delay is acceptable (eventual consistency) → read replicas, global tables, and caches are available. Read replica lag, global table replication delay, and cache staleness are all just other ways of saying "you may see a stale value."
+- **Q4: What about scale and cost?** Large, unpredictable load swings → DynamoDB on-demand, Aurora Serverless v2, S3 (effectively unlimited). Steady load where you want to keep costs down → DynamoDB provisioned, Aurora provisioned. Long-term storage with unpredictable access frequency → S3 Intelligent-Tiering. On the exam, the answer is not "cheap = correct"; choose "the smallest configuration that meets the requirements" (Domain 3).
+
+| Aspect | DynamoDB | Aurora / RDS | S3 |
+|---|---|---|---|
+| Data shape | Key-value (items) | Rows and columns (JOINs and aggregation possible) | Objects (files) |
+| How you retrieve | One item at a time by key, ranges by query | Flexible search and aggregation with SQL | One object at a time by key |
+| Write scale | 100,000 writes per second class is possible (partition distribution is a prerequisite) | A single writer tends to become the ceiling | Effectively unlimited (parallelizing PUTs is on the client side) |
+| Consistency | Eventual consistency by default; strongly consistent reads also selectable | Strong consistency via the writer; replicas are eventually consistent | Strong consistency (both reads and writes, since December 2020) |
+| Good fit | Sessions, orders, IoT, high-speed key-based access | Complex search, aggregation, transactions | Static files, data lakes, backups, archives |
+
+- **How to tell them apart on the exam**: "Fetch by key, milliseconds, unpredictable scale" → DynamoDB. "Aggregation, JOINs, and transactions with SQL" → Aurora / RDS. "Store the file itself" → S3. "100,000 writes per second" → DynamoDB, and distribute the partition key (Week 3 Day 5 Q2: using "order date" as the partition key creates a hot partition).
+
+## 2. Multi-Region: Where You Read, and Where You Write (10 min)
+
+With data in only one region, you cannot satisfy "read fast from another region" or "prepare for a regional failure." The three services' multi-region features have different roles.
+
+- **Aurora Global Database**: In addition to the writer in the primary region, you place read-only clusters in up to 5 secondary regions. Cross-region replication lag is typically under 1 second, and a secondary can be promoted to writer in under 1 minute. Use cases are low-latency reads from another region and DR in case of a regional failure. Writes converge on the single writer in the primary region (single writer).
+- **DynamoDB global tables**: The same table is placed in multiple regions, and you can read and write from any region (multi-active). By default it is eventually consistent, and conflicting writes are resolved by last-writer-wins. The use case is global apps that need to write from multiple regions (for example, sessions and profiles of users around the world). If writes converge on one region, Aurora Global Database makes consistency easier to reason about.
+- **S3 multi-region**: Cross-Region Replication (CRR) automatically copies to a bucket in another region (DR and low-latency reads). Multi-Region Access Points use a single global endpoint and automatically route to the bucket in the region with the lowest latency. Use cases are global delivery of static content (often combined with CloudFront) and continuing reads during a regional failure.
+- **Choosing among the three**: If you only need "fast reads from another region + DR," use Aurora Global Database (relational) or CRR (S3). If you need to "write from multiple regions," use DynamoDB global tables. If writes can converge on one place, not going multi-active makes consistency and cost easier to reason about.
+
+| Method | Writes | Reads | Good fit |
+|---|---|---|---|
+| Aurora Global Database | One place, the primary | Secondaries are read-only (typically under 1 second of lag) | Low-latency reads from another region + DR |
+| DynamoDB global tables | From any region (multi-active) | From any region | Global apps that write from multiple regions |
+| S3 CRR + Multi-Region Access Points | One place, the source bucket (automatically replicated to the destination) | From the region with the lowest latency | Global delivery of static content + DR |
+
+## 3. Caching: Faster Reads in Exchange for Stale Values (10 min)
+
+When reads are heavy, think about a cache before making the DB bigger. A cache is a trade-off between "speed" and "seeing stale values."
+
+- **ElastiCache (Redis / Memcached)**: An in-memory cache placed in front of the DB. Frequently read data is loaded into memory to reduce reads against the DB. Redis supports data structures (strings, hashes, lists, sorted sets) and Pub/Sub, and also fits session management and rankings. Memcached is simple key-value. On the exam, it shows up as "reads are heavy, want to lower latency" → ElastiCache.
+- **DAX (DynamoDB Accelerator)**: An in-memory cache dedicated to DynamoDB. It speeds reads up to the microsecond level. Writes go through DAX to DynamoDB (write-through), so consistency on the write side is maintained. The use case is when you want to lower DynamoDB read latency further. It cannot be used with DBs other than DynamoDB.
+- **CloudFront**: A CDN placed in front of S3 static content or an origin (S3 / ALB, etc.). It caches at edge locations and speeds up reads from around the world. Dynamic content is not cached (shorten the TTL or configure it not to cache).
+- **How to think about caching**: Cache-aside (if it is not in the cache, the app reads from the DB and puts it in the cache) is the basic form. Deciding the TTL (time to live) is itself the management of staleness. The longer the TTL, the lower the DB load, but the longer stale values may be visible. In situations where "a read right after a write must not see a stale value," either don't use a cache or invalidate the cache at write time. A cache is "a mechanism for speed," not "a mechanism for correctness."
+
+## 4. Mini-Questions (15 min, answers below)
+
+**Q1**: Choose a data store for a workload with 100,000 writes per second. Which of Aurora, DynamoDB, and S3 do you choose, and which do you not choose? Explain from the perspectives of access pattern, consistency, and cost. (The same question as checkpoint question 3 in the Week 5 kickoff)
+
+**Q2**: In an app used by users around the world, you want to write from three regions: Tokyo, Frankfurt, and Virginia. User profiles are fetched one at a time by key. Which do you choose, Aurora Global Database or DynamoDB global tables? Explain with your reasoning.
+
+**Q3**: You want to display a popular product page with tens of thousands of reads per second. Product information changes only a few times a day. Which do you choose, reading directly from DynamoDB or placing ElastiCache in front? Explain, including the risk of seeing stale values and how to manage it.
+
+### Answers and Explanations
+
+- **A1**: Choose **DynamoDB**. The access pattern is writing one item at a time by key, and if partitions are distributed, it scales to the 100,000 writes per second class. Use on-demand capacity mode (load swings are large and setting capacity in advance is difficult). Do not choose Aurora: it has a single writer, and write scale tends to hit a ceiling. Do not choose S3 either: it is a place for object-level storage and does not fit a data store with 100,000 small writes and reads per second (S3 is a place for static files and data lakes). However, the choice of partition key is crucial: with a key where writes concentrate on a single value (for example, order date), a hot partition will throttle you. Choose a key that spreads writes evenly (for example, order ID or customer ID). On cost, on-demand charges only for what you use, but the more you write, the more you are charged, so suppress unnecessary writes (such as reprocessing duplicate events) with idempotency (Week 3 Day 3).
+- **A2**: Choose **DynamoDB global tables**. Because you want to write from all three regions, with the single-writer Aurora Global Database, writes converge on the primary region and write latency from distant regions becomes large. With global tables, you can read and write from any region, and users can write to the nearest region. The price is consistency: by default it is eventually consistent, and conflicting writes are resolved by last-writer-wins. If the access pattern is "fetch one item at a time by key," as with user profiles, it also fits DynamoDB's shape. Aurora Global Database is the option when writes converge on one region (for example, reading a headquarters system's order DB from another region and preparing for DR).
+- **A3**: Choose the configuration with **ElastiCache in front**. Product information changes only a few times a day, so if you set the TTL to, say, a few minutes to one hour, most reads can be served from the cache, greatly reducing reads against DynamoDB. The risk of seeing stale values is that old product information (price and inventory) is displayed during the TTL. Management methods are: (1) set a shorter TTL to bound the time stale values are visible, and (2) invalidate (or overwrite) the cache when product information is updated, so new values appear right after the update — either one, or both. Reading directly from DynamoDB is the option for situations where a read right after a write needs the correct value (for example, a confirmation screen right after ordering); serving tens of thousands of reads per second entirely from the DB is disadvantageous in both cost and latency.
+
+## 5. Review Memo (remaining time)
+
+- Write today's three-line summary in your own words (for example: "Ask about the access pattern first / separate by whether writes go to one place or multiple regions / a cache is an exchange of speed for staleness").
+- Memo for the weekend wrap-up: today's Q1-Q3 overlap with checkpoint question 3 in the kickoff and with Day 1 Q1-Q3. Check over the weekend whether you can say them without looking at the answers. Q1 in particular (100,000 writes per second) comes up as-is in the checkpoint oral recitation.
+- Tomorrow (Wed 12/9) is compute decisions (how to choose among Lambda / ECS and EKS / EC2). It turns the Week 3 Day 1-3 content into a decision flow. Just as today was "ask about the access pattern first," tomorrow is "ask about the shape of execution first (event-driven or always-on)."
+
+## Related
+
+- Weekly plan: `week5-kickoff.md` (Tue 12/8 is data architecture decisions, Wed 12/9 is compute decisions, and the weekend is the Domains 1 and 2 wrap-up)
+- Day 1 sheet: `week5-day1-multi-account-network.md` (integrated design of multi-account + network, the decision axis of separation and sharing)
+- Day 4 sheet: `week3-day4-aurora-rds.md` (Aurora / RDS, Multi-AZ and read replicas, Serverless v2, Global Database)
+- Day 5 sheet: `week3-day5-dynamodb-s3.md` (DynamoDB key design, capacity modes, GSI / LSI, S3 storage classes and lifecycle)
+- Day 3 sheet: `week3-day3-stepfunctions-eventbridge-sqs-sns.md` (idempotency, conditional writes)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before hands-on work, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide at booking time). Exam fee 300 USD, SAA 50% voucher expiry unreported. Diagnostic test scores by domain are also unreported, so we are proceeding in the default order.
+
+</div>
+
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

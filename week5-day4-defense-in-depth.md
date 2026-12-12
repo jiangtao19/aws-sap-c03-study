@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第5週 Day 4（木 12/10）学習シート：防御の深さ（Defense in Depth）を1つのシナリオで通す
 
 所要：60分（復習10分＋シナリオ25分＋落ちる場所10分＋問題15分）。分野①（アーキテクチャ設計と実装）と分野②（セキュリティ・コンプライアンス・ガバナンス）の統合。第4週で学んだ WAF／Shield、VPC、IAM、KMS、検出・記録を「1つのアーキテクチャ」として組み立てる回で、新しいサービスを覚える回ではない。週末（12/12〜13）の分野①②総仕上げでは、今日のシナリオがそのままチェックポイント1問目（開発アカウントの Lambda から本番アカウントの KMS 暗号化 S3 を読む）と2問目（公開Webアプリへの DDoS と SQLインジェクション対策）の答えになる。明日（金 12/11）は分野①②の総仕上げ。
@@ -96,3 +106,110 @@
 - Day 4 シート：`week4-day4-detection-audit.md`（CloudTrail／Config／GuardDuty／Security Hub／Inspector／Macie。予防・検出・記録の整理）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 5 Day 4 (Thu 12/10) Study Sheet: Running Defense in Depth Through One Scenario
+
+Time: 60 minutes (review 10 min + scenario 25 min + failure points 10 min + questions 15 min). This integrates Domain 1 (architecture design and implementation) and Domain 2 (security, compliance, and governance). It assembles what Week 4 covered — WAF/Shield, VPC, IAM, KMS, detection and logging — into "one architecture"; it is not a session for memorizing new services. In the weekend (12/12–13) Domains 1–2 wrap-up, today's scenario becomes the answer to checkpoint question 1 (reading KMS-encrypted S3 in the production account from Lambda in the development account) and question 2 (countermeasures against DDoS and SQL injection on a public web app). Tomorrow (Fri 12/11) is the Domains 1–2 wrap-up.
+
+## 0. Review: connecting Week 4 and Days 1–3 (10 min)
+
+- Week 4 in one line each: Day 1, "permissions are an intersection (IAM policy ∩ SCP ∩ permission boundary)"; Day 2, "the key policy controls permission to the key"; Day 3, "defense is layered, not a single layer (L7 is WAF, L3/L4 is Shield)"; Day 4, "prevention alone is not enough (Trail is actions, Config is state, GuardDuty is threats)"; Day 5, "Tower is the foundation, Audit Manager is evidence, Artifact is the certificate, Organizations is the container."
+- Day 1 (Mon) in one line: what you separate is "responsibility and blast radius"; what you share is "heavy infrastructure." Defense is the same: what you separate is "where you stop it," and what you share is "where detection and logging are aggregated."
+- Day 2 (Tue) in one line: "ask about the access pattern first." Day 3 (Wed) in one line: "ask about the execution shape first." Today is the same: for defense, "**ask where you stop it, in order from the entry point**." Follow the order entry point (CloudFront/WAF/Shield) → network (ALB/SG/NACL) → identity (IAM) → data (KMS) → detection and logging (GuardDuty/Config/CloudTrail), and track what stops the attack at each step of its progress.
+- Today's core phrase is "**even if one layer is bypassed, the next layer stops it**." And "the layer that stops, the layer that finds, and the layer that leaves evidence are different things." Even if WAF stops an attack, CloudTrail is what records who came. Even if GuardDuty finds something, IAM or Config remediation is what fixes it.
+
+## 1. Scenario: protecting a public web app from the entry point to the data (25 min)
+
+Here is the scenario. There is a public web app (CloudFront + ALB + ECS on Fargate), an API behind it (Lambda), and sensitive data in S3 encrypted with KMS. It lives in the production account, and Lambda in the development account also needs to read it. The attacker advances in order, from the entry point to the data.
+
+### Layer 1: Entry point — CloudFront + WAF + Shield (separate L7 from L3/L4)
+
+- **CloudFront** is the entry point. You do not expose the origin (ALB/S3) directly to the internet; you receive traffic at the edge. Restrict access to the origin to CloudFront only (origin access control / restricting the source in the ALB security group).
+- **WAF** inspects L7 (the contents of HTTP requests). Managed rule groups (`AWSManagedRulesSQLiRuleSet` for SQL injection, `AWSManagedRulesCommonRuleSet` for known malicious patterns) and rate-based rules (counting over a 5-minute window and temporarily blocking source IPs that exceed a threshold, minimum 100) stop SQL injection, XSS, and brute force. When introducing it, first use Count to check for false positives, then switch to Block. The scope for CloudFront is global (created in us-east-1) and for an ALB it is regional; you cannot use the same Web ACL for both.
+- **Shield Standard** (free, automatic) mitigates L3/L4 DDoS (SYN floods, UDP reflection, etc.). **Shield Advanced** (3,000 USD/month per organization, 1-year term) adds advanced detection, access to the Shield Response Team (SRT; Business/Enterprise Support is separately required), and cost protection (credits for DDoS-driven cost increases; you must apply). But subscribing alone does not protect you. Protected resources must be registered one by one, and cost protection is limited to confirmed DDoS attacks on registered resources.
+- **How to tell them apart on the exam**: "SQL injection / XSS" → WAF. "Don't let DDoS take it down" → Shield. "One service for both" → not possible. Separate them: L7 is WAF, L3/L4 is Shield.
+
+### Layer 2: Network — ALB, SG/NACL, private subnets
+
+- Put the **ALB** in a public subnet and ECS tasks and Lambda in **private subnets**. Do not attach public IPs to EC2 instances or tasks. The ALB is the only thing directly reachable from outside.
+- **Security groups are per-ENI, stateful, and allow-only**. The ALB security group allows only 443 from the whole world, and the ECS task security group allows only "from the ALB security group." The key point is to write a security group, not an IP, as the source. **NACLs are per-subnet, stateless, allow/deny, and evaluated in number order**. A security group answers "who can it talk to"; a NACL is "the final check at the subnet entrance." They are layered, not substitutes.
+- When going from a private subnet to S3, KMS, or Systems Manager, use **VPC endpoints** so traffic does not go out to the internet. S3/DynamoDB use **gateway endpoints** (free; a route to a prefix list is added to the route table; restrict with an endpoint policy). Everything else uses **interface endpoints** (an ENI is created and a security group applies). Writing an `aws:sourceVpce` condition in the bucket policy lets you say "deny unless it comes through this VPC endpoint."
+
+### Layer 3: Identity — IAM least privilege; cross-account reads are an "intersection of permissions"
+
+- ECS task roles and Lambda execution roles allow **only the APIs they use**. Not `s3:*` but `s3:GetObject`, scoped to the target bucket only. Separate the task execution role (pulling images, writing logs) from the task role (the application's permissions).
+- For Lambda in the development account to read KMS-encrypted S3 in the production account, **all four places** are required (weekend checkpoint question 1). (1) **Key policy**: the production CMK allows `kms:Decrypt` to the development account's Lambda execution role (the key policy controls this). (2) **IAM policy**: the development account's role is allowed `s3:GetObject` and `kms:Decrypt`. (3) **Bucket policy**: the production bucket allows reads from that role. (4) **SCP**: neither account's SCP denies `s3:GetObject` or `kms:Decrypt`. One place alone is not enough, because permissions are an intersection.
+- **How to tell on the exam**: "can't read from another account" → check each of the four places in order to find which one is missing. Forgetting the key policy is the classic trap. KMS encryption is envelope encryption: data is encrypted with a data key, and the data key is encrypted with the CMK. When Lambda reads, it asks KMS to decrypt the data key, then decrypts the S3 object with the decrypted data key.
+
+### Layer 4: Data — KMS encryption and key separation
+
+- Encrypt S3 with **SSE-KMS** (specifying a CMK). SSE-S3 (AWS-managed keys) also encrypts, but choose SSE-KMS when you want to control key management, auditing, and cross-account permission yourself. DynamoDB can also be encrypted with a KMS CMK.
+- Separate keys by purpose and by account. Do not encrypt production data with a development key. Rotate keys with automatic rotation (once a year), and disable old keys instead of deleting them (deleting a key makes data encrypted with it unreadable).
+- Writing "deny unencrypted Puts" (the `s3:x-amz-server-side-encryption` condition) or "deny non-TLS" (the `aws:SecureTransport` condition) in the bucket policy stops unencrypted writes at the prevention layer. SCPs can impose the same constraint. Prevention is the layer that "doesn't let it happen."
+
+### Layer 5: Detection and logging — find what you couldn't prevent, and leave evidence
+
+- **GuardDuty** detects suspicious behavior (stolen credentials used from an unusual location, mass downloads from S3, cryptocurrency mining, etc.). Its foundational data sources are CloudTrail management events, VPC Flow Logs, and DNS query logs, which GuardDuty reads directly itself. Findings can be sent to EventBridge and integrated with Lambda or SNS.
+- **Config** evaluates the state of configurations. Managed rules (`s3-bucket-server-side-encryption-enabled`, `rds-storage-encrypted`, etc.) detect unencrypted resources. **Detective mode** reports violations after resources are created; **proactive mode** evaluates before creation and stops non-compliant resources from being created. Violations can also be auto-remediated with SSM Automation.
+- **CloudTrail** records "who did what, when." Management events are logged by default, but **data events** such as S3 object reads **are not logged by default**, so enable them explicitly. An **organization trail** collects events from all accounts into one S3 bucket, with writes restricted to CloudTrail only and reads restricted to an audit role only. Enable log file integrity validation too.
+- **Security Hub** collects results from GuardDuty, Config, Inspector, and others in one place. It does not detect; it only "collects." In multi-account setups, aggregate in a delegated administrator account. **Firewall Manager** distributes WAF rules, Shield Advanced enablement, and security group audit policies across all accounts at once. Where an SCP constrains "what you cannot do," FMS distributes "the defenses you should have on."
+
+| Layer | Mechanism | What it stops / watches | What it cannot do |
+|---|---|---|---|
+| Entry point (L7) | WAF (Web ACL) | SQLi, XSS, malicious bots, rate excess | Cannot prevent L3/L4 DDoS |
+| Entry point (L3/L4) | Shield Standard / Advanced | SYN floods, UDP reflection, etc. | Cannot prevent L7 attacks; subscribing alone does not protect you |
+| Network | ALB, SG/NACL, private subnets | Anything other than allowed IPs/ports, direct reachability | Does not inspect request contents |
+| Identity | IAM (least privilege), SCP | APIs/resources that are not allowed | Key permission (key policy) is separately required |
+| Data | KMS (SSE-KMS), bucket policy | Unencrypted reads and writes | Cannot stop use of stolen credentials |
+| Detection / logging | GuardDuty, Config, CloudTrail, Security Hub | Suspicious behavior, configuration violations, operation history | Stopping things before they happen is the prevention layer's job |
+
+## 2. Where it fails: why one layer is not enough (10 min)
+
+Defense in depth is not only "if one layer is bypassed, there is a next one." It is also knowing "**which layer fails, and how**."
+
+- **Even with WAF in place, if the ALB is hit directly, it is bypassed**. If the ALB security group still allows 443 from the whole world, an attacker can bypass CloudFront and reach the ALB directly. That is why the ALB security group is restricted to CloudFront only. The entry-point layer comes as a set with a design that cannot be bypassed.
+- **Even with tight security groups, stolen credentials bypass them**. Security groups are a network layer; they cannot stop API calls made with a stolen access key. What stops that is IAM (disabling the key, MFA, short-lived roles) and GuardDuty detection. A failure in one layer can only be stopped by a different layer.
+- **Even with KMS encryption, an overly broad key policy lets data be read**. Encryption means "those without the key cannot read it"; a key that anyone can use is meaningless. Restrict the principals allowed in the key policy to only the roles that need it. Encryption and key permission are different things.
+- **Even if GuardDuty finds something, it means nothing without a response**. GuardDuty only "finds"; "fixing" is IAM (disabling keys), EC2 (isolating instances), or Config remediation. Detection and response are separate layers. The standard pattern is to connect findings via EventBridge to Lambda/SNS.
+- **Organizing prevention, detection, and logging**: prevention (SCPs, FMS, WAF, security groups, deny conditions in bucket policies, Config proactive mode) "doesn't let it happen." Detection (Config detective mode, GuardDuty, Inspector, Macie) "notices that it happened." Logging (CloudTrail, the Config timeline) "leaves evidence you can investigate later." On the exam, whether you want to "prevent," "find," or "investigate" determines which service you choose. On cost, a paid layer like Shield Advanced (3,000 USD/month per organization) is judged by "is it worth it for the large-scale DDoS risk"; where Shield Standard and WAF alone are enough, do not force it in.
+
+## 3. Mini-questions (15 min, answers below)
+
+**Q1**: You want to prevent DDoS and SQL injection against a public web app (CloudFront + ALB + ECS on Fargate, with Lambda and KMS-encrypted S3 behind it). Explain which layer stops what, from the entry point to the data. Also state the countermeasure when WAF is in place but the ALB is hit directly.
+
+**Q2**: You want Lambda in the development account to read an S3 object encrypted with KMS in the production account. Explain what to write in the key policy, IAM policy, bucket policy, and SCP, together with why one place alone is not enough. (Same question as checkpoint question 1 in the Week 5 kickoff.)
+
+**Q3**: GuardDuty produces a High finding, "stolen credentials were used from an unusual location," and at the same time Config reports a violation, "there is an unencrypted S3 bucket." What do you do first, what do you investigate next, and what do you fix? Include the division of roles among prevention, detection, and logging.
+
+### Answers and explanations
+
+- **A1**: Separate by layer. (1) **Entry point**: in front of CloudFront, **WAF** prevents L7 SQL injection and XSS with managed rule groups, and rate-based rules stop large volumes of requests from a single IP. When introducing it, check false positives with Count before switching to Block. **Shield Standard** (free, automatic) mitigates L3/L4 DDoS; consider **Shield Advanced** if you need the SRT and cost protection for large-scale attacks. (2) **Network**: put the ALB in a public subnet and ECS tasks in private subnets. The ECS task security group allows only "from the ALB security group." (3) **Identity and data**: keep task roles and Lambda execution roles at least privilege, and encrypt S3 with SSE-KMS. (4) **Detection and logging**: detect suspicious behavior with GuardDuty and keep an operation history with CloudTrail. The countermeasure for the ALB being hit directly is to restrict the ALB security group to CloudFront only. If the ALB security group still allows 443 from the whole world, traffic reaches the ALB directly, bypassing WAF. The entry-point layer comes as a set with a design that cannot be bypassed.
+- **A2**: **All four places** are required. (1) **Key policy**: the production CMK allows `kms:Decrypt` to the development account's Lambda execution role. If the key policy does not allow it, the IAM policy alone cannot decrypt. (2) **IAM policy**: the development account's role is allowed `s3:GetObject` on the target bucket and `kms:Decrypt` on the CMK. (3) **Bucket policy**: the production bucket allows reads from that role. (4) **SCP**: neither account's SCP denies `s3:GetObject` or `kms:Decrypt`. One place alone is not enough because **permissions are an intersection**. The IAM policy, key policy, bucket policy, and SCP must all allow it before the object can be read; if any one of them denies or does not allow, it cannot be read. Note that reaching S3 should go through a VPC endpoint (gateway type) so traffic does not go out to the internet, and adding an `aws:sourceVpce` condition to the bucket policy also restricts the path.
+- **A3**: The order is "**stop → investigate → fix → prevent**." (1) **Stop first (response)**: **disable the stolen credential's access key in IAM** (delete it if necessary). This is the top priority; GuardDuty only finds, and IAM operations are what stop it. (2) **Investigate next (logging)**: use **CloudTrail** to investigate what was done with that credential (which APIs were called against which resources). GuardDuty is a detector, not a record store, so check the detailed operation history in the CloudTrail trail. (3) **Fix (remediation)**: for the unencrypted S3 bucket, use **Config remediation** (applying the default encryption setting via SSM Automation) or enable SSE-KMS manually. (4) **Prevent (prevention)**: to stop recurrence, add a "deny unencrypted Puts" condition in an SCP or the bucket policy, and use Config proactive mode so "unencrypted resources cannot be created." The division of roles: GuardDuty detects, CloudTrail logs, Config detects state and remediates, and SCPs/bucket policies prevent. In Security Hub, you can track the GuardDuty and Config results in one place.
+
+## 4. Reflection memo (remaining time)
+
+- Write today's 3-line summary in your own words (e.g., "in order from the entry point, where do you stop it / permissions are an intersection, one place is not enough / stopping, finding, and leaving evidence are different things").
+- Memo for the weekend wrap-up: today's Q1–Q3 are exactly the answers to the kickoff's checkpoint question 1 (reading KMS-encrypted S3 from Lambda in another account) and question 2 (countermeasures against DDoS and SQL injection on a public web app). Check on the weekend whether you can say them without looking at the answers. In particular, get Q2's four places (key policy, IAM policy, bucket policy, SCP) to the point where you can recite them in order out loud.
+- Tomorrow (Fri 12/11) is the Domains 1–2 wrap-up: integrated scenario questions, self-scoring, and writing a weakness memo. Today's scenario (entry point → data) is the foundation for tomorrow's integrated questions.
+
+## Related
+
+- Weekly plan: `week5-kickoff.md` (Thu 12/10 is defense in depth, Fri 12/11 is the Domains 1–2 wrap-up, the weekend is oral recitation of the checkpoints and re-taking the 10 diagnostic questions)
+- Day 1 sheet: `week5-day1-multi-account-network.md` (integrated design of multi-account + network, the separate-vs-share decision axis)
+- Day 2 sheet: `week5-day2-data-architecture-decisions.md` (data architecture decisions, "ask about the access pattern first")
+- Day 3 sheet: `week5-day3-compute-architecture-decisions.md` (compute architecture decisions, "ask about the execution shape first")
+- Day 1 sheet: `week4-day1-iam-deep-dive.md` (IAM evaluation logic, "permissions are an intersection," federation, ABAC)
+- Day 2 sheet: `week4-day2-encryption-kms.md` (KMS key policies, grants, envelope encryption, post-quantum cryptography)
+- Day 3 sheet: `week4-day3-network-security.md` (WAF/Shield/Firewall Manager/VPC endpoints; the answer to checkpoint question 2)
+- Day 4 sheet: `week4-day4-detection-audit.md` (CloudTrail/Config/GuardDuty/Security Hub/Inspector/Macie; organizing prevention, detection, and logging)
+- Budget alerts: `week1-hands-on-budget-setup.md` (guardrails before hands-on work, cleanup checklist)
+- Passing score: 720/1000 (re-confirm in the official guide when booking). Exam fee 300 USD; the SAA 50% voucher expiry is unreported. Diagnostic scores by domain are also unreported, so we are proceeding in the default order.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>
