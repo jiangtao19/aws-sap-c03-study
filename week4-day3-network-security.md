@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第4週 Day 3（水 12/2）学習シート：ネットワークセキュリティ（WAF／Shield／Firewall Manager／VPCエンドポイント）
 
 所要：60分（復習5分＋WAF・Shield 20分＋Firewall Manager 10分＋VPCエンドポイントとPrivateLink 10分＋問題15分）。分野②（セキュリティ／コンプライアンス／ガバナンス）。第4週の3日目で、Day 1・Day 2 の「誰が使えるか」「鍵をどう守るか」に続く「外からの攻撃と、内側への通り道をどう守るか」の回。週末（12/5〜6）のハンズオンでは直接は使わないが、週末のチェックポイント2問目（公開WebアプリへのDDoSとSQLインジェクション対策）の答えそのものである。
@@ -83,3 +93,97 @@ WAF や Shield を1つのアカウントで設定するのは簡単だが、ア�
 - 週末ハンズオン・ランブック：`week3-weekend-hands-on-runbook.md`（今週末 12/5〜6 のハンズオンの進め方の参考。開始前の予算アラート確認と、終了後の削除チェックリスト）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 4 Day 3 (Wed 12/2) Study Sheet: Network Security (WAF / Shield / Firewall Manager / VPC Endpoints)
+
+Time required: 60 minutes (review 5 min + WAF and Shield 20 min + Firewall Manager 10 min + VPC endpoints and PrivateLink 10 min + questions 15 min). Domain 2 (Security / Compliance / Governance). Day 3 of Week 4, following Day 1 and Day 2's "who can use it" and "how to protect keys" with "how to protect against external attacks and the pathways inward." It is not used directly in the weekend (12/5–6) hands-on, but it is exactly the answer to weekend checkpoint question 2 (DDoS and SQL injection countermeasures for a public web app).
+
+## 0. Review: Connecting to Day 1 and Day 2 (5 min)
+
+- The key point of Day 1 was "permissions are an intersection," with effective permissions being IAM policy ∩ SCP ∩ permissions boundary. Day 2 was "the key policy controls key permissions." Today's thinking is the same: **defense is layered, not a single layer**. For a public web app, CloudFront / WAF / Shield are the entrance, then the ALB, then security groups / NACLs inside the VPC. With only one layer, attacks slip through at other layers.
+- Week 2 basics: **security groups are per instance (ENI), stateful, allow-only**. **NACLs are per subnet, stateless, allow/deny, evaluated in number order**. Today's WAF / Shield look further out (L7 and L3/L4 attacks). While SGs / NACLs control "IP and port traffic in and out," WAF looks at "the contents of HTTP requests." They are layered, not replacements, the same framing as the Week 2 Lattice session.
+- Today's keywords are "WAF (Web ACL)," "Shield Standard / Advanced," "Firewall Manager," "VPC endpoints (gateway / interface)," and "PrivateLink." On the exam, "what to prevent at which layer," "how to manage centrally across multiple accounts," and "how to reach AWS services without going to the internet" come up often.
+
+## 1. WAF and Shield: L7 Attacks and L3/L4 DDoS Are Different Things (20 min)
+
+**WAF is an L7 (application layer) firewall**. It inspects the contents of HTTP/HTTPS requests and allows, blocks, or counts them.
+
+- The unit is a **Web ACL**. You line up rules in a Web ACL and attach it to a CloudFront distribution, ALB, API Gateway (REST), AppSync, Cognito user pool, App Runner, and so on. There are two scopes: **for CloudFront it is global (created in us-east-1)**, and otherwise it is **regional**. The same Web ACL cannot be used for both.
+- Rule types: **managed rule groups** (provided by AWS, such as `AWSManagedRulesCommonRuleSet`, `AWSManagedRulesSQLiRuleSet`, and `AWSManagedRulesLinuxRuleSet`, collectively preventing SQL injection, XSS, known malicious IPs, and so on), **custom rules** (written yourself, such as IP sets, geography, headers, URI, and rate-based rules), and **rate-based rules** (count over a 5-minute window and temporarily block source IPs exceeding a threshold (minimum 100). A staple against brute force and credential stuffing).
+- Rules have a cost called **WCU (Web ACL Capacity Units)**, with a default maximum of 1,500 WCU per Web ACL (increases can be requested). Managed rule groups consume WCU for their contents, so you cannot include everything. Choose what to include based on "the attacks you want to prevent."
+- Actions are Allow / Block / Count / CAPTCHA and Challenge. **Count is "record only, without blocking"** and is used for tuning during rollout. The standard approach is not to start with Block, but to first check for false positives with Count. Bot Control and Fraud Control (account takeover prevention) are paid add-ons.
+- Logs can be sent to S3 / CloudWatch Logs / Kinesis Data Firehose. To check why a request was blocked, look at the logs. Pricing is 5 USD per month per Web ACL, 1 USD per month per rule, and 0.60 USD per million requests (managed rule groups are charged separately).
+- How to tell on the exam: "I want to prevent SQL injection / XSS" → WAF (managed rules). "A large volume of requests from a single IP" → rate-based rule. "I deployed WAF but nothing is blocked" → check whether the rule is set to Count, and whether the scope (for CloudFront or regional) is wrong.
+
+**Shield is L3/L4 DDoS protection**. It looks at a different layer from WAF.
+
+- **Shield Standard**: free protection automatically included for all AWS users. It automatically mitigates infrastructure-layer attacks such as SYN floods and UDP reflection for CloudFront, Route 53, ELB, Global Accelerator, and so on. No configuration is needed. **Shield Standard alone cannot prevent L7 attacks**.
+- **Shield Advanced**: paid additional protection. **3,000 USD per month per organization, 1-year contract**, plus usage-based charges based on data transfer from protected resources. What it adds is: ① **advanced detection** based on per-resource traffic baselines, ② **24/7 access to the Shield Response Team (SRT)** (mitigation support during an attack; contacting them separately requires Business / Enterprise support), ③ **cost protection** (fees for increased EC2 Auto Scaling or CloudFront transfer caused by DDoS are reimbursed as credits upon application; it is not automatic and requires applying to Support), and ④ integration with WAF for L7 DDoS protection (WAF fees for protected resources are included for Advanced subscribers).
+- There are two pitfalls. **Subscribing alone does not protect you**. Resources such as CloudFront, ALB, Route 53 hosted zones, Global Accelerator, and Elastic IPs must each be registered with `CreateProtection`. The other is that **cost protection is limited to "confirmed DDoS attacks" and only for registered resources**. Traffic increases that are not attacks are not covered.
+- How to tell on the exam: "I want to keep the service up during DDoS" → Shield (Standard is automatic; Advanced is paid and includes SRT and cost protection). "I want AWS experts to help during a DDoS" → Shield Advanced + SRT. "SQL injection and DDoS with a single service" → not possible. Separate them: L7 is WAF, L3/L4 is Shield.
+
+| Mechanism | Layer inspected | What it prevents | Price |
+|---|---|---|---|
+| WAF | L7 (HTTP) | SQLi, XSS, malicious bots, rate excess | Web ACL 5 USD/month + rules + request charges |
+| Shield Standard | L3/L4 | SYN floods, UDP reflection, etc. | Free, automatic |
+| Shield Advanced | L3/L4 + L7 integration | Large-scale DDoS, cost increases | 3,000 USD/month per organization + usage (1-year contract) |
+| Security group | L3/L4 (per ENI) | Anything other than allowed IPs/ports | Free |
+| NACL | L3/L4 (per subnet) | Allowed/denied traffic | Free |
+
+## 2. Firewall Manager: Managing Rules Across Multiple Accounts Centrally (10 min)
+
+Configuring WAF or Shield in a single account is easy, but with dozens of accounts, rule inconsistencies and configuration gaps appear. **Firewall Manager (FMS) applies the same security policy to multiple accounts and OUs from the Organizations management account**.
+
+- Policy types it can manage: **WAF rules** (apply a common Web ACL to ALBs / CloudFront in all accounts), **Shield Advanced** (automatic application to protected resources), **security groups** (audit policies: detect and automatically remediate rules that must not be used, for example SSH from 0.0.0.0/0), **Network Firewall policies**, and **DNS Firewall policies**. Network Firewall is a stateful firewall inside the VPC that can do domain filtering and more with Suricata-compatible rules. FMS also handles distribution of those policies.
+- Targets are specified by OU / account / tag. **Even when new accounts or resources are added, the policy is applied automatically**. This is the key point of FMS, preventing incidents like "I thought I had configured it, but the new ALB had no WAF attached."
+- Compliance checking is also FMS's job. It lists resources violating policies (ALBs without WAF, security groups violating audit policies, and so on) and can perform **automatic remediation** (for example, automatically deleting violating security group rules). Violation detection sometimes works together with Config.
+- As a prerequisite, it is enabled in the Organizations management account, with targets specified by OU / account / tag. Like Day 1's SCP, the form is **centralized management, applied in each account**. While SCP restricts "what cannot be done" across the organization, FMS distributes "the defenses that should be attached" across the organization. Their roles differ.
+- How to tell on the exam: "I want to attach the same WAF rules to ALBs in all accounts" / "I want it attached automatically to new accounts too" → Firewall Manager. "Only the ALB in a single account" → attach WAF directly. "I want to prohibit SSH from 0.0.0.0/0 in all accounts" → FMS security group audit policy (+ combining it with prevention via SCP connects to Thursday's "prevent, detect, record" framing).
+
+## 3. VPC Endpoints and PrivateLink: Reaching AWS Services Without Going to the Internet (10 min)
+
+When you want to use S3, DynamoDB, Systems Manager, and so on from EC2 or Lambda in a private subnet, one option is going out to the internet via a NAT gateway, but **with VPC endpoints, traffic stays within the AWS network and never goes to the internet**. On the exam, the condition "without going to the internet" is the signal.
+
+- **Gateway endpoints**: targets are **S3 and DynamoDB only**. Free of charge. A route to the target service's prefix list is added to the VPC route table. No ENI is created, so security groups are irrelevant. Control is via the **endpoint policy** (which principal can do what to which bucket/table).
+- **Interface endpoints**: targets are most AWS services (Systems Manager, Secrets Manager, ECR, KMS, and so on) and PrivateLink-enabled third-party services. An **ENI** is created in the subnet, and the service is reached via a private IP. Security groups apply, and there are hourly charges plus data processing charges. Private DNS is enabled by default, so the service's DNS name resolves to the ENI's private IP.
+- **PrivateLink**: extends the interface endpoint mechanism to your own service (a service behind an NLB). The provider creates an NLB + endpoint service and **puts the allowed principals (accounts/IAM) on an allowlist**. The consumer creates an interface endpoint. Neither VPC peering nor Transit Gateway is needed between provider and consumer, and CIDRs may overlap. This is the standard way to use SaaS from inside a VPC.
+- There are three places for control. The **endpoint policy** (what can be done via the endpoint), the **security group** (attached to the interface endpoint's ENI; allowed sources are CIDRs inside the VPC, etc.), and the **resource-side policy** (using `aws:sourceVpce` or `aws:sourceVpc` conditions in an S3 bucket policy to write "deny unless via this VPC endpoint"). The three are separate layers, and one alone is not enough. This is the same thinking as Day 1's "permissions are an intersection."
+- How to tell on the exam: "I want to access S3 without going to the internet" → gateway endpoint (free). "I want to access Systems Manager or Secrets Manager from a private subnet" → interface endpoint. "I want another account's VPC to use our service, and CIDRs overlap" → PrivateLink. "I want the bucket readable only from inside the VPC" → write an `aws:sourceVpce` condition in the bucket policy.
+
+## 4. Mini Questions (15 min, answers below)
+
+**Q1**: You want to prevent DDoS and SQL injection against a public web app (CloudFront + ALB + EC2). Explain the division of roles among Shield Standard / Shield Advanced, WAF, Firewall Manager, and security groups. Also state why subscribing to Shield Advanced alone is not enough to feel safe.
+
+**Q2**: From Lambda in a private subnet, you want to allow reading only a specific S3 bucket, without going to the internet. Explain whether to use a gateway or interface endpoint and what to write where, including the condition to write in the bucket policy.
+
+**Q3**: There are 30 accounts in Organizations. You want to attach the same WAF rules to ALBs in all accounts and have them attached automatically to new accounts. You also want to detect and remediate security groups allowing SSH from 0.0.0.0/0 in all accounts. What do you do? Explain how this differs from attaching WAF directly in each account.
+
+### Answers and Explanations
+
+- **A1**: Separate by layer. ① **Shield Standard** (free, automatic) mitigates L3/L4 DDoS. ② **Shield Advanced** (3,000 USD/month per organization, 1-year contract) adds advanced detection, access to the SRT (Business / Enterprise support separately required), and cost protection (credits upon application). ③ **WAF** prevents L7 SQL injection and XSS with managed rule groups (such as `AWSManagedRulesSQLiRuleSet`) and rate-based rules. During rollout, check for false positives with Count before switching to Block. ④ **Firewall Manager** distributes the application of WAF rules and Shield Advanced to all accounts centrally. ⑤ **Security groups** pass only allowed IPs and ports, per ENI of EC2/ALB. Subscribing to Shield Advanced alone is not enough to feel safe. Protected resources must each be registered; subscribing alone protects nothing. Cost protection is also limited to confirmed DDoS attacks and registered resources, and requires an application.
+- **A2**: Use a **gateway endpoint**, because the target is S3 and it is free. ① Add a route to the S3 prefix list in the VPC route table. ② In the **endpoint policy**, restrict readable buckets to only the specific bucket (the default is full access, so without restricting, other buckets could also be reached). ③ In the **bucket policy**, write an `aws:sourceVpce` condition to "allow only requests via this VPC endpoint (or deny all others)." ④ In the IAM policy of the Lambda execution role, also allow `s3:GetObject` on the target bucket. Interface endpoints are not used for S3; they are for services outside the gateway endpoint scope, such as Systems Manager and Secrets Manager. Gateway endpoints have no ENI, so security groups are irrelevant.
+- **A3**: Use **Firewall Manager**. In the management account, create a WAF rule policy and a security group audit policy, specifying targets by OU / account / tag. Even when new accounts or ALBs are added, the policies are applied automatically. The security group audit policy can detect rules allowing SSH from 0.0.0.0/0 and perform automatic remediation (deleting violating rules). The difference from attaching WAF directly in each account is **inconsistency and configuration gaps**. With direct attachment, new accounts or ALBs get missed, and rule changes must be repeated in each account. With FMS, rule changes are made in one place, and missed applications can be checked in the compliance list. Note that SCP is a prevention layer restricting "what cannot be done," while FMS is a layer distributing "the defenses that should be attached"; they are combined, not replacements for each other (connecting to Thursday's "prevent, detect, record" framing).
+
+## 5. Reflection Notes (remaining time)
+
+- Write today's 3-line summary in your own words (for example: "L7 is WAF, L3/L4 is Shield / layer your defenses / multi-account is FMS centrally").
+- Confirm you can answer weekend checkpoint question 2 (DDoS and SQL injection countermeasures for a public web app) with today's A1. Checkpoint question 1 (reading KMS-encrypted S3 from Lambda in another account) is Day 2's A1, and question 3 (preventing unencrypted RDS incidents) connects to Thursday's "prevent, detect, record."
+- Recall the weekend hands-on (12/5–6) verification items: create an S3 bucket encrypted with a KMS CMK and confirm it can be read/written only from a least-privilege IAM role. Isolate issues in the order key policy → IAM policy → bucket policy. Have a Config rule detect an unencrypted bucket.
+
+## Related
+
+- Weekly plan: `week4-kickoff.md` (Wed 12/2 is network security, Thu 12/3 is detection and audit, Fri 12/4 is the compliance and governance wrap-up, and the weekend is the KMS-encrypted S3 + least-privilege IAM role + Config detection hands-on)
+- Day 1 sheet: `week4-day1-iam-deep-dive.md` (IAM evaluation logic, federation, ABAC. The "permissions are an intersection" thinking)
+- Day 2 sheet: `week4-day2-encryption-kms.md` (KMS key policies, grants, envelope encryption, post-quantum cryptography. Q1 is the same 3-layer question as Day 1 and Day 2's A1)
+- Week 2: `week2-kickoff.md` (Wed 11/18 is a network basics review. Using security groups vs. NACLs), `week2-day3-vpc-lattice.md` (how to layer security groups / NACLs with Lattice auth policies)
+- Weekend hands-on runbook: `week3-weekend-hands-on-runbook.md` (reference for how to proceed with this weekend's 12/5–6 hands-on. Budget alert check before starting and deletion checklist after finishing)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before the hands-on, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide at booking). Exam fee 300 USD; the SAA 50% voucher expiry has not been reported. Domain scores from the diagnostic test have also not been reported, so we are proceeding in the default order.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

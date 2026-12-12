@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第2週 Day 2（火 11/17）学習シート：SCP の実例で考える
 
 所要：60分（復習10分＋実例30分＋問題20分）。分野②（セキュリティ/コンプライアンス/ガバナンス）。Day 1 の続きで、週末ハンズオンで使うポリシーを2つ、型として押さえる。
@@ -107,3 +117,121 @@ Day 1 で扱ったのはバケット「作成」の拒否だった。だが既�
 - 診断 Q3：`week1-diagnostic.md`（分野②、答え C）
 - 週次プラン：`week2-kickoff.md`（水 11/18 はネットワーク基礎）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 2 Day 2 (Tue 11/17) Study Sheet: Thinking Through SCP Examples
+
+Time required: 60 minutes (10 minutes review + 30 minutes examples + 20 minutes questions). Domain 2 (Security / Compliance / Governance). Continuing from Day 1, learn the two policies you will use in the weekend hands-on as reusable patterns.
+
+## 0. Review: The 3 Points from Day 1 and Diagnostic Q3 (10 minutes)
+
+- An SCP is not a "permission" but a "ceiling (guardrail)". Even if IAM allows an action, it cannot be used if an SCP denies it.
+- Explicit Deny takes top priority. An Allow only goes through when it is in place at every level.
+- SCPs do not apply to the management account. They apply only to member accounts.
+
+Looking back at diagnostic Q3 (Domain 2): in a development account, "prohibit creating unencrypted S3 buckets across the entire organization, and make the prohibited operation impossible to perform in the first place" — the correct answer is **C. Apply an SCP at the organization root to deny creating S3 buckets without encryption**. B, AWS Config, only "detects" violations, and D, CloudTrail, only "records" them; neither can prevent the action itself. Today, confirm this division of roles — "prevention (SCP), detection (Config), and recording (CloudTrail)" — through examples.
+
+## 1. Example 1: Region Restriction SCP (15 minutes)
+
+The classic pattern: "prohibit creating resources outside ap-northeast-1 (Tokyo)". The condition key is `aws:RequestedRegion`.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyAllOutsideTokyo",
+      "Effect": "Deny",
+      "NotAction": [
+        "iam:*",
+        "organizations:*",
+        "route53:*",
+        "budgets:*",
+        "waf:*",
+        "cloudfront:*",
+        "globalaccelerator:*",
+        "sts:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": "ap-northeast-1"
+        }
+      }
+    }
+  ]
+}
+```
+
+There are 3 points to remember.
+
+1. **Exclude global services with `NotAction`**. Services without a region, such as IAM, Route 53, and Organizations, do not carry `aws:RequestedRegion`, so if you do not exclude them, console sign-in and permission management themselves will break. The exam also likes to ask this in the form: "After adding a region restriction, IAM stopped working — why?"
+2. **`NotAction` means "everything except these actions"**. It works in the opposite direction from `Action`, so be careful not to misread it.
+3. **An SCP is only a ceiling**. Even with this SCP, you cannot perform actions that your IAM policy does not allow. A region restriction only "blocks everything outside Tokyo"; it does not "allow operations in Tokyo".
+
+## 2. Example 2: Enforcing Encryption Takes Two Layers — "Creation" and "Writes" (15 minutes)
+
+Day 1 covered denying bucket "creation". But that alone cannot prevent unencrypted writes to an existing bucket.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyUnencryptedPutObject",
+      "Effect": "Deny",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::*/*",
+      "Condition": {
+        "StringNotEquals": {
+          "s3:x-amz-server-side-encryption": ["AES256", "aws:kms"]
+        },
+        "Null": { "s3:x-amz-server-side-encryption": "true" }
+      }
+    }
+  ]
+}
+```
+
+- The way the condition is written is the same as the Day 1 pattern (denying `s3:CreateBucket`). The only differences are the target action and resource (`arn:aws:s3:::*/*` = objects inside a bucket).
+- In other words, to "prevent unencrypted S3", you need a Deny at **both creation time (CreateBucket) and write time (PutObject)**. With only one of them, a hole remains. The exam likes to target the pattern: "bucket creation was blocked, but an unencrypted object was placed in an existing bucket".
+- In the weekend hands-on, combine the Day 1 CreateBucket pattern and this PutObject pattern into a single SCP, attach it to a test OU, and confirm that both are denied.
+
+## 3. Impact on the Root User (Supplement to Day 1)
+
+- **The root user of a member account is subject to SCP restrictions**. Because an SCP is a ceiling for the entire account, even root cannot perform an action denied by an SCP.
+- **The root user of the management account is not subject to SCP restrictions**. This is because SCPs themselves do not apply to the management account. This "restrictions do not take effect" point is one reason not to use the management account root for everyday work.
+- However, there are exceptions, such as SCPs not restricting actions by service-linked roles (SLRs). Check the relevant section of the exam guide for the detailed exceptions.
+
+## 4. Mini Questions (20 minutes, answers below)
+
+**Q1**: You attached an SCP prohibiting resource creation outside ap-northeast-1 (the pattern in §1 above) to the development OU. An administrator in a development account tried to create a new IAM user. Can they create it? Give the reason too.
+
+**Q2**: You attached only the Day 1 "deny unencrypted CreateBucket" SCP to the test OU. What happens if you PutObject an object without encryption into an existing bucket? What is needed to prevent it?
+
+**Q3**: You want to prevent incidents where unencrypted buckets are created in a development account. There are two proposals: detect with an AWS Config rule and delete afterwards, or deny the creation itself with an SCP. From a C03 perspective, which is appropriate? Explain using the division of roles: "prevention, detection, and recording".
+
+### Answers and Explanations
+
+- **A1**: They can create it. IAM is a global service and does not carry `aws:RequestedRegion`, and in the pattern above `iam:*` is included in `NotAction` and excluded. The exam trick is that a region-restriction SCP only affects regional services.
+- **A2**: The PutObject goes through. The CreateBucket Deny only targets bucket creation, and writing to an existing bucket is a separate action. To prevent it, also add a Deny on `s3:PutObject` (with the encryption-header condition) from §2 to the same SCP.
+- **A3**: The SCP is appropriate. Config only "detects" violations and cannot prevent creation itself (the unencrypted bucket exists until it is deleted afterwards). CloudTrail only "records". To make it "impossible to perform in the first place" across the organization, you need the preventive control of an SCP. This is the same thinking as the correct answer C to diagnostic Q3.
+
+## 5. Reflection Notes (remaining time)
+
+- Write today's 3-line summary in your own words (for example: "Region restrictions exclude global services with NotAction / enforcing encryption takes two layers, creation + writes / root is also subject to SCPs in member accounts").
+- Add one verification item for the weekend hands-on: "Confirm that launching EC2 outside Tokyo is denied, and that creating an IAM user goes through".
+
+## Related
+
+- Day 1 sheet: `week2-day1-organizations-scp.md` (evaluation logic, CreateBucket pattern)
+- Diagnostic Q3: `week1-diagnostic.md` (Domain 2, answer C)
+- Weekly plan: `week2-kickoff.md` (Wed 11/18 is network fundamentals)
+- Passing score: 720/1000 (reconfirm in the official guide when booking). Exam fee 300 USD; the SAA 50% voucher expiry date has not been reported yet.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

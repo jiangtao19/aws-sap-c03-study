@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第4週 週末ハンズオン・ランブック（土 12/5・日 12/6）
 
 作成日：2026-12-04（金）／対象：第4週（11/30〜12/6）の週末ハンズオン
@@ -108,3 +118,122 @@ KMS CMK（自分で作るカスタマー管理キー）
 - 前週のランブック：`week3-weekend-hands-on-runbook.md`（進め方の型。開始前の予算アラート確認と、終了後の削除チェックリスト）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 4 Weekend Hands-on Runbook (Sat 12/5 and Sun 12/6)
+
+Created: 2026-12-04 (Fri) / Scope: the weekend hands-on for Week 4 (11/30-12/6)
+Time required: 3-4 hours in total over the weekend (about 1.5-2 hours each on Saturday and Sunday). This is the verification companion to the weekday Day 1-Day 5 sheets and contains no new explanations.
+Prerequisites: Written for someone who has passed SAA but has limited hands-on experience, with the steps and the "results to verify" stated up front. Make a note of where you got stuck and how long things took (it will be a useful record later).
+
+## Pre-start checks (common to both days, 5 minutes)
+
+- [ ] Confirm that the budget alert is active (`week1-hands-on-budget-setup.md`: monthly cost budget, actuals at 50% / 80% / 100% plus forecast at 100%, and whether the notification email has been confirmed). Budgets only notifies; it does not stop billing.
+- [ ] Use a test account. Do not mix it with your everyday account. Do not do day-to-day work as the root user.
+- [ ] Use the Tokyo Region (ap-northeast-1) consistently.
+- [ ] The items to verify are the five in Day 5 §4. ① Create an S3 bucket encrypted with a KMS CMK. ② Confirm that only a least-privilege IAM role can read and write. ③ Have a Config rule detect an "unencrypted bucket." ④ Confirm that CloudTrail lets you trace who did what. ⑤ When finished, delete the resources you created and check in Cost Explorer.
+
+```
+KMS CMK (a customer managed key you create yourself)
+  -> S3 bucket encrypted with SSE-KMS
+  -> Only a least-privilege IAM role can read and write
+  -> The Config rule s3-bucket-server-side-encryption-enabled reports pass/fail
+  -> CloudTrail event history / trail records "who did what"
+```
+
+## Saturday 12/5: Create S3 encrypted with a CMK and confirm that only the least-privilege role can use it
+
+Purpose: Create a KMS CMK, an SSE-KMS S3 bucket, and a least-privilege IAM role, and confirm that "only the role can read and write." Before Sunday's "detection and recording," isolate and verify that the preventive layer (permissions and encryption) is put together correctly.
+
+### Steps
+
+1. Create a customer managed key (CMK) in KMS (a symmetric key, Tokyo Region). In the key policy, write the key administrator (yourself) and the key user (the IAM role you will create later) separately. Give the user `kms:Encrypt`, `kms:Decrypt`, and `kms:GenerateDataKey`. Start from the default key policy (`kms:*` for the root user, allowing delegation to IAM policies) and narrow down the users.
+2. Create an S3 bucket (for example: `sap-c03-week4-encrypted-<your-identifier>`). Set the default encryption to SSE-KMS and specify the CMK you created. Enabling a bucket key reduces the number of calls to KMS and the cost. Leave Block Public Access enabled (do not make it public). Enable versioning.
+3. Create an IAM role (for example: `Week4S3AccessRole`). Attach only the following permissions.
+   - Read/write access to the target S3 bucket (`s3:GetObject`, `s3:PutObject`, limited to the target bucket)
+   - Use of the CMK (`kms:Encrypt`, `kms:Decrypt`, `kms:GenerateDataKey`, limited to the target CMK)
+   - Write access to CloudWatch Logs (for log output; not needed if you only verify with the CLI)
+4. Put a test file (for example: `{"orderId": "order-101", "amount": 1200}`) into S3 using the role you created. Either switch to the role in the console or assume the role with the CLI (`AssumeRole`). Read the file back with the same role.
+5. Deliberately make it fail (try both).
+   - Try reading and writing the same bucket with a different IAM user/role that has no permission. Confirm that it is denied.
+   - Try reading with a role from which only the KMS permission has been removed (keep the S3 permission). Confirm that even with the S3 permission, you cannot read without the KMS permission. This is Day 2's "you need both the S3 permission and the KMS permission."
+
+### What to verify (expected results)
+
+- [ ] With the least-privilege role, both Put and Get of the file succeed.
+- [ ] Put/Get from a principal without permission is denied.
+- [ ] Get from a role without the KMS permission is denied (the S3 permission alone is not enough to read).
+- [ ] In the CloudTrail event history, the PutObject/GetObject calls record `kms:Decrypt`/`kms:GenerateDataKey` for the CMK used (a preview of Sunday's tracing).
+
+### The biggest pitfalls
+
+- **The key policy comes first.** If "I allowed it in the IAM policy but still can't use it," look at the key policy first. If the key policy does not allow delegation to IAM policies, no amount of permission written in an IAM policy will let you use the key. The troubleshooting order is **key policy -> IAM policy -> bucket policy** (Day 2, Day 5 §4).
+- **The S3 permission and the KMS permission are different things.** Even if you allow S3 in the bucket policy and the IAM policy, without `kms:Decrypt` in the key policy you cannot read an encrypted object. If any one of the three layers is missing, the result is an implicit deny.
+- **Encryption is decided at creation time.** Changing a bucket's default encryption later does not change the encryption of objects that already exist. If unencrypted objects remain, copy them again separately. RDS is the same: an existing unencrypted instance cannot be switched to encrypted later; you must restore from an encrypted copy of a snapshot (Day 2).
+- Troubleshooting when it does not work: ① Is the user role written in the key policy? ② Are the IAM policy permissions limited to the target bucket and target CMK (not `s3:*` or resource `*`)? ③ Are you being denied by the bucket policy (if you added a condition denying unencrypted Put, check that condition too)? Check one at a time; do not fix everything at once.
+
+### Saturday wrap-up
+
+- [ ] Keep the test file you put in, and the bucket, role, and CMK you created (you will use them on Sunday).
+- [ ] Note where you got stuck and how long it took.
+
+## Sunday 12/6: Have Config detect an unencrypted bucket and trace with CloudTrail
+
+Purpose: Have a Config managed rule detect an "unencrypted bucket," and confirm that CloudTrail lets you trace "who did what, and when." In contrast to Saturday's "prevention," today is the "detection and recording" layer.
+
+### Steps
+
+1. Enable Config. For the recorder's recorded resource types, S3 alone is enough (if you include frequently changing resources, the number of configuration items = cost balloons. CI 0.003 USD/item, rule evaluation from 0.001 USD/evaluation).
+2. Add the managed rule `s3-bucket-server-side-encryption-enabled`. Detective-mode evaluation (on change / periodic) is fine. Do not use proactive mode (stopping it before it is created) for this verification. Check that you can explain the difference in words.
+3. Deliberately create a violation: create one S3 bucket with no encryption (leave the SSE-S3 default as is, do not specify a CMK). Wait a while and confirm in the Config rule evaluation that the bucket becomes NON_COMPLIANT. Confirm that the encrypted bucket you created on Saturday remains COMPLIANT.
+4. Trace with CloudTrail. In the event history (the last 90 days with no additional setup, free), search for Saturday's PutObject/GetObject and today's bucket creation (`CreateBucket`). Check who (which principal/role), when, and which API they called. If you have created a trail, also check the delivery destination bucket in S3 and whether log file integrity validation is enabled.
+5. If you have capacity to spare: in the Config timeline, look back at "when the encryption came off the violating bucket (= whether it was unencrypted from when it was created)." Confirm with your own hands the Day 4 distinction that CloudTrail looks at "actions" and Config looks at "state."
+
+### What to verify (expected results)
+
+- [ ] The encrypted bucket shows COMPLIANT and the unencrypted bucket shows NON_COMPLIANT.
+- [ ] In the Config timeline, you can trace back through the violating bucket's configuration change history.
+- [ ] In the CloudTrail event history, you can see the caller (principal) and time of the PutObject/GetObject/CreateBucket calls.
+- [ ] You can say it in words: prevention (denying unencrypted Put in the bucket policy) and detection (the Config rule) are different layers (Day 2 Q2, Day 4 Q1).
+
+### The biggest pitfalls
+
+- **Config evaluation may not appear right away.** Wait after adding the rule until the evaluation result appears. Even if it does not become NON_COMPLIANT immediately, wait without repeatedly changing the configuration.
+- **Do not use GuardDuty for this detection.** GuardDuty looks at "suspicious behavior"; it does not look at configuration pass/fail. Detecting an unencrypted bucket is Config's job (Day 4 A1).
+- **CloudTrail is a record, not real-time defense.** "Stopping" a violation is the job of SCPs, bucket policies, and proactive mode; CloudTrail is for "investigating afterward." Do not mix them up.
+- Troubleshooting when it does not work: ① Is the Config recorder enabled, and is S3 included in its scope? ② Has the rule been added, and is the evaluation mode detective mode? ③ Is it within the CloudTrail event history period (90 days)? Check one at a time; do not fix everything at once.
+
+### Sunday wrap-up (do not forget)
+
+- [ ] Delete the unencrypted bucket you created for violation checking.
+- [ ] Empty the encrypted bucket you created on Saturday and then delete it (if versioning is enabled, delete the old versions too).
+- [ ] Delete the IAM role.
+- [ ] For the CMK, first confirm that no encrypted data remains, then schedule it for deletion (waiting period 7-30 days, cancellable during the period). **Data encrypted with a deleted key can never be read again**, so do not delete the wrong key. If you are not in a hurry, disabling it only is also fine.
+- [ ] Disable the Config rule and recorder, or if you keep them, check the cost (CI and rule evaluations). If you keep them, confirm that the recorded scope is narrowed to S3 only.
+- [ ] Check the current month's actuals once in Cost Explorer.
+- [ ] Check against the budget alert checklist (`week1-hands-on-budget-setup.md`).
+
+## Weekend self-scoring (do not create answers; the kickoff checkpoints)
+
+1. You want a Lambda in another account to read an S3 object encrypted with KMS in your own account. Explain where you write what in the key policy, IAM policy, and bucket policy, together with why one place alone is not enough.
+2. You want to prevent DDoS and SQL injection against a public web application. Explain the division of roles among Shield Advanced, WAF, Firewall Manager, and security groups.
+3. You want to prevent an incident where an unencrypted RDS is created in a development account. Explain the division of roles among prevention (SCP / Control Tower), detection (Config / GuardDuty), and recording (CloudTrail).
+
+## Related
+
+- Weekly plan: `week4-kickoff.md` (overview of the weekend hands-on, the 3 checkpoint questions)
+- Day 1 sheet: `week4-day1-iam-deep-dive.md` (IAM evaluation logic, least privilege. "Permissions are the intersection")
+- Day 2 sheet: `week4-day2-encryption-kms.md` (KMS key policies, grants, envelope encryption, SSE-KMS, troubleshooting order)
+- Day 3 sheet: `week4-day3-network-security.md` (WAF / Shield / Firewall Manager. The answer to checkpoint question 2)
+- Day 4 sheet: `week4-day4-detection-audit.md` (CloudTrail / Config / GuardDuty. The answer to checkpoint question 3. The rule `s3-bucket-server-side-encryption-enabled`)
+- Day 5 sheet: `week4-day5-compliance-governance.md` (the §4 verification item notes, the §6 reflection. Overall wrap-up of Domain 2)
+- Previous week's runbook: `week3-weekend-hands-on-runbook.md` (the format for proceeding. The pre-start budget alert check and the post-finish deletion checklist)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before the hands-on, the wrap-up checklist)
+- Passing score: 720/1000 (reconfirm in the official guide at booking). Exam fee 300 USD.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

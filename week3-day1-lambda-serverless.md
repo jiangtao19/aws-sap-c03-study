@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第3週 Day 1（月 11/23・勤労感謝の日）学習シート：Lambda／サーバーレスの基礎
 
 所要：60分（復習10分＋概念・実行モデル25分＋使い分け10分＋問題15分）。分野①（アーキテクチャ設計と実装）。第3週の土台で、週末（11/28〜29）のサーバーレスパイプライン・ハンズオン（S3 → Lambda → DynamoDB を Step Functions でつなぐ）の予習にもなる。今日は祝日のため、時間が取れれば60分＋ハンズオン予習のメモまで進めてよい。
@@ -77,3 +87,91 @@ Lambda は、イベントが来たときにだけコードを実行するコン�
 - Day 3 シート：`week2-day3-vpc-lattice.md`（L7・サービス単位の接続、認証は3つの門）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 3 Day 1 (Mon 11/23, Labor Thanksgiving Day) Study Sheet: Lambda / Serverless Basics
+
+Time required: 60 minutes (review 10 minutes + concepts and execution model 25 minutes + choosing the right service 10 minutes + questions 15 minutes). Domain 1 (Architecture Design and Implementation). This is the foundation for Week 3, and also preparation for the weekend (11/28–29) serverless pipeline hands-on (connecting S3 → Lambda → DynamoDB with Step Functions). Today is a public holiday, so if you have time, you may go beyond 60 minutes and continue through notes in preparation for the hands-on.
+
+## 0. Review: Connecting to Week 2 (10 minutes)
+
+- An SCP is not a "permission" but a "ceiling (guardrail)." Even if IAM allows something, if an SCP denies it, it cannot be used. It does not apply to the management account.
+- VPC Lattice works at L7, per service, and can connect even when CIDRs overlap. Authentication has three gates: the caller's IAM policy + the service network auth policy + the service auth policy.
+- Today's Lambda topic also centers on "what can be done with an IAM role." Carry Week 2's ideas of "least privilege" and "authentication is layered" directly into serverless.
+
+## 1. The Skeleton of Lambda: Event-Driven, No Servers to Manage (15 minutes)
+
+Lambda is a compute service that runs code only when an event arrives. AWS handles server provisioning, OS patching, and the scaling foundation. What the user decides is three things: "what triggers it (trigger), what it does (code), and with what permissions (execution role)."
+
+- **Trigger (event source)**: S3 object creation, HTTP via API Gateway / ALB, EventBridge schedules and events, polling from SQS / DynamoDB Streams / Kinesis, and so on. Invocation falls into three forms: synchronous, asynchronous, and stream.
+- **Execution role**: The IAM role Lambda uses to touch AWS resources. Least privilege is the principle. Example: for a function that writes to DynamoDB, allow only `dynamodb:PutItem` on the target table; do not attach `dynamodb:*` or a `*` resource. As with Week 2's SCPs, broad permissions cause incidents later.
+- **Environment variables and layers**: Put configuration values in environment variables, and get secrets from Secrets Manager / Parameter Store. Extracting shared libraries into layers keeps the function itself small and makes cold starts easier to suppress.
+- **Versions and aliases**: Each time you publish, a version is assigned, and you switch which version an alias (such as `prod`) points to. A weighted alias can also gradually shift traffic to a new version for a canary release. In the exam, this appears in the context of "deployments that can be safely rolled back."
+
+There are three limits to remember (in C03, you are also asked "what do you escape to when you hit this limit?").
+
+1. **Timeout is a maximum of 15 minutes (900 seconds)**. Do not put processing that takes longer than that on Lambda. Split long-running batches with Step Functions, or escape to ECS (Fargate).
+2. **Memory is 128 MB to 10,240 MB**. CPU increases in proportion to memory. Raising memory makes it faster, but also increases cost. `/tmp` (ephemeral storage) is 512 MB to 10,240 MB. `/tmp` may remain in a warm execution environment, but do not assume it persists.
+3. **The deployment package is up to 50 MB for direct .zip upload, and 250 MB after extraction (including layers)**. Container images are up to 10 GB. Escape heavy dependencies to layers or container images.
+
+## 2. Execution Model: Synchronous, Asynchronous, Stream, and Cold Starts (10 minutes)
+
+Failure behavior changes depending on the invocation form. This is a key exam topic.
+
+- **Synchronous invocation** (API Gateway, ALB, direct Invoke): The caller waits for the response. If Lambda returns an error, the caller decides whether to retry. There is no automatic retry on the Lambda side.
+- **Asynchronous invocation** (S3 events, EventBridge, SNS, etc.): Once Lambda receives the event, it immediately returns 202, and execution runs in the background. On failure, AWS automatically retries up to 2 times, and if it still fails, sends it to a dead-letter queue (DLQ: SQS / SNS) or a destination (Destination: where successes and failures go).
+- **Polling from streams / queues** (SQS, DynamoDB Streams, Kinesis): Lambda polls using an event source mapping. With SQS, a message that fails processing returns to the queue after the visibility timeout, and if it exceeds the configured count, it is sent to the DLQ. **The same event may be delivered twice**, so write processing to be idempotent. Example: for writes to DynamoDB, reject duplicates with a conditional Put or a unique key.
+
+**Cold start**: The delay from initializing a new execution environment (runtime startup + initialization code + VPC ENI attachment, etc.). It does not occur if a warm environment remains. Aggravating factors are large packages, heavy initialization code, VPC attachment, and runtimes with heavy startup such as Java. Mitigations are as follows.
+
+- **Provisioned Concurrency**: Prepares pre-initialized execution environments in advance to suppress cold starts. It incurs constant cost, so limit it to cases such as peak hours for latency-sensitive APIs.
+- **Reserved Concurrency**: Reserves and limits the maximum concurrency for that function. Invocations exceeding the limit are throttled. It is also used to protect this function from bursts of other functions.
+- **SnapStart** (Java runtime): Restores from a snapshot of a pre-initialized environment to speed up startup. Note that it is not available for all runtimes.
+- Design-side measures: keep initialization code light, do not put the function in a VPC unless there is a necessity, and separate dependencies into layers.
+
+**Caution when placing in a VPC**: If you place Lambda inside a VPC, it can reach resources inside the VPC (such as RDS) directly, but to reach the internet or AWS services outside the VPC, it must go via a NAT gateway or VPC endpoints. For DynamoDB and S3, using a gateway endpoint / interface endpoint is the standard approach. Placing it in a VPC with neither a NAT gateway nor endpoints is a typical way to get stuck, and we will check this in the weekend hands-on as well.
+
+## 3. Choosing Between Lambda / ECS (Fargate) / EC2 (10 minutes)
+
+| Aspect | Lambda | ECS / EKS (Fargate) | EC2 |
+|---|---|---|---|
+| Unit / runtime | Event-driven, maximum 15 minutes | Container, long-running and always-on possible | Server, flexible but requires management |
+| Scaling | Automatic based on event volume | Scale task count up/down (Service Auto Scaling) | Scale instance count up/down with an Auto Scaling group |
+| Management | No server management | Container management only (Fargate has no infrastructure to manage) | Manage everything down to OS, patches, and infrastructure |
+| Suitable scenarios | Short event processing, behind APIs, S3 triggers | Long-running batches, always-on services, already containerized | Special OS, long-running, always-on scenarios where you want fine-grained control |
+
+How to tell them apart in the exam: if it is **"runs briefly only when an event arrives" / "no server management,"** it is Lambda. If it is **"exceeds 15 minutes / stays running / want to run it in a container,"** it is ECS (Fargate). When **"it hits a Lambda limit but you want to keep it managed,"** first consider whether you can split it with Step Functions or escape to ECS.
+
+## 4. Mini Questions (15 minutes, answers below)
+
+**Q1**: You want to run a batch process that takes 30 minutes per item on Lambda. How would you redesign it? Give two options: one that stays on Lambda, and one that escapes to ECS (Fargate).
+
+**Q2**: An upload to S3 triggers Lambda to write results to DynamoDB. If the same S3 event is delivered twice, duplicate rows will be created in DynamoDB. How do you prevent this? Explain including the failure behavior of asynchronous invocation.
+
+**Q3**: You want to write to DynamoDB from Lambda inside a VPC. You placed Lambda in the VPC, but writes to DynamoDB time out. Give a possible cause and a solution that does not use a NAT gateway.
+
+### Answers and Explanations
+
+- **A1**: If staying on Lambda, split the processing with Step Functions (keep each execution within 15 minutes, with Step Functions holding the state). Or, pile the split work into SQS and have Lambda process items one at a time, briefly. The option that escapes to ECS (Fargate) is to let a container run for the full 30 minutes, started on an EventBridge schedule. In both cases, the key point is "do not try to break through the 15-minute wall with Lambda alone."
+- **A2**: Make the processing idempotent. Use a condition expression on the DynamoDB Put (write only if the same key does not exist), or use the S3 object key as the primary key to reject duplicates. Asynchronous invocation is automatically retried up to 2 times on failure, and if it still fails, it is sent to the DLQ / Destination, so the correct approach is to write assuming "it may be delivered twice due to retries." A design that allows duplicates breaks with every retry.
+- **A3**: Lambda inside a VPC cannot reach DynamoDB outside the VPC directly. Going via the internet would require a NAT gateway, but the solution without NAT is to create a gateway endpoint for DynamoDB (or an interface endpoint) in the VPC and add it to the route table. Narrowing the target table with an endpoint policy is also least privilege in practice.
+
+## 5. Reflection Notes (remaining time)
+
+- Write today's three-line summary in your own words (example: "Lambda is event-driven with a 15-minute maximum / failure behavior depends on the invocation form / prevent duplicates with idempotency").
+- Decide what to verify in the weekend hands-on: "In the S3 upload → Lambda → DynamoDB flow, narrow Lambda's execution role to only PutItem on the target table. Also note whether to place it in a VPC and whether endpoints are needed."
+- Cleanup: delete resources created in the hands-on when finished, and check in Cost Explorer (see the budget alert sheet).
+
+## Related
+
+- Weekly plan: `week3-kickoff.md` (Mon 11/23 is Lambda / serverless, Tue 11/24 is ECS / EKS and Fargate, Wed 11/25 is Step Functions, EventBridge, SQS / SNS)
+- Day 3 sheet: `week2-day3-vpc-lattice.md` (L7, per-service connectivity, authentication has three gates)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before the hands-on, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide at booking). Exam fee 300 USD, SAA 50% voucher expiry not yet reported. Diagnostic test scores by domain are also not yet reported, so we are proceeding in the default order.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

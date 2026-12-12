@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第3週 Day 4（木 11/26）学習シート：Aurora／RDS
 
 所要：60分（復習10分＋概念・実行モデル25分＋使い分け10分＋問題15分）。分野①（アーキテクチャ設計と実装）と分野④（回復力・移行・事業継続性）の交わり。リレーショナルデータの回で、金曜（11/27）のDynamoDB／S3と対になる。週末（11/28〜29）のサーバーレスパイプライン・ハンズオンではリレーショナルDBは使わないが、「なぜこのパイプラインにDynamoDBを選ぶのか」を説明する材料が今日の内容になる。
@@ -73,3 +83,89 @@ Auroraは、MySQL／PostgreSQLと互換性のある、Aurora専用のストレ�
 - Day 3 シート：`week3-day3-stepfunctions-eventbridge-sqs-sns.md`（Step FunctionsのRetry／Catch、冪等性）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
+
+</div>
+
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 3 Day 4 (Thu 11/26) Study Sheet: Aurora / RDS
+
+Time required: 60 minutes (review 10 minutes + concepts and execution model 25 minutes + how to choose 10 minutes + questions 15 minutes). This is where Domain 1 (architecture design and implementation) and Domain 4 (resilience, migration, and business continuity) intersect. This is the relational data session, paired with Friday's (11/27) DynamoDB / S3 session. The weekend (11/28–29) serverless pipeline hands-on does not use a relational DB, but today's content will give you the material to explain "why choose DynamoDB for this pipeline."
+
+## 0. Review: Connecting to Days 1–3 (10 minutes)
+
+- Day 1 key points: Lambda has a maximum duration of 15 minutes. For a Lambda function inside a VPC to reach DynamoDB / S3, you need a NAT gateway or a VPC endpoint. The same applies when connecting from Lambda to RDS / Aurora: place Lambda inside the VPC and open only the DB port (MySQL 3306, PostgreSQL 5432) in the security group.
+- Day 2 key points: Long-running, always-on workloads belong on ECS / Fargate. As the number of connections from ECS tasks to the DB grows, connection exhaustion on the DB side becomes likely. Today's RDS Proxy is the answer to that.
+- Day 3 key points: Step Functions comes in Standard (exactly once, up to 1 year) and Express (at least once, up to 5 minutes). If a write to the DB might run twice, idempotency must also be ensured on the DB side. For DynamoDB that means conditional writes; for RDS / Aurora, primary keys, unique constraints, and transactions play that role.
+- Today's keywords are "availability (Multi-AZ)," "read distribution (read replicas)," and "backup and recovery (PITR)." The exam asks about "doesn't stop," "can be read," and "can be restored" separately.
+
+## 1. RDS: A Managed Relational Database (15 minutes)
+
+RDS runs MySQL / PostgreSQL / MariaDB / Oracle / SQL Server as a managed service, including the OS, patching, and backups. Compared with installing a DB yourself on EC2, AWS takes care of the operational foundation (patching, backups, failover). What you decide is the engine and version, instance class, storage type, whether to use Multi-AZ, and the backup retention period.
+
+- **Multi-AZ (high availability)**: A standby is placed in a different AZ from the primary, with synchronous replication. On failure, it automatically fails over to the standby (via a DNS switch, so the application's connection target does not change). The standby is not used for reads. The purpose is "not stopping," not "reading fast." This is where the exam draws the line.
+- **Read replicas (read distribution)**: Copies are created from the primary via asynchronous replication to distribute reads. Up to 5 replicas (depending on the engine), and cross-Region replicas are also possible. Because there is replica lag (delay), using a replica for a read immediately after a write may show stale values. The purpose is "read scaling," not being a failover target. That said, a read replica can be promoted to primary (after promotion it becomes an independent DB).
+- **Backup and recovery**: The automated backup retention period is 0–35 days. Within the retention period, point-in-time recovery (PITR) to any point in time is possible, down to the second. Manual snapshots are not subject to the retention period limit and remain until deleted. Taking a final snapshot when deleting a DB is standard practice. Recovery takes the form of "restoring as a new DB instance"; it does not overwrite the original instance.
+- **Storage**: General Purpose SSD (gp3), Provisioned IOPS SSD (io2 Block Express), and magnetic. Storage autoscaling helps avoid outages due to running out of capacity. Encryption is done with KMS and is enabled at creation time (changing it later goes through a snapshot).
+- **RDS Proxy**: A proxy that pools and relays connections to the DB. It sits between callers whose connection counts can explode, such as Lambda, and a DB with a limit on the number of connections. It also supports connections with IAM authentication and speeds up switching during failover. On the exam it appears in the context of "Lambda connecting to RDS in large numbers."
+- **Performance Insights and Enhanced Monitoring**: Performance Insights is a dashboard for seeing which SQL is at the center of the load. Enhanced Monitoring collects OS-level metrics at fine intervals. Start here when isolating slow queries.
+
+## 2. Aurora: A Relational DB Rebuilt for the Cloud (10 minutes)
+
+Aurora is a DB compatible with MySQL / PostgreSQL, built on top of a storage foundation dedicated to Aurora. It is the same "managed relational DB" as RDS, but the storage design and approach to scaling are different.
+
+- **Storage design**: Data is distributed across 3 AZs in 6 copies and grows automatically in 10 GB increments up to a maximum of 128 TB. A write is committed once written to 4 of the 6 copies, and reads read from 1 of 3 copies. Even if a copy is corrupted, it self-heals from the remaining copies. Unlike RDS, you don't think about "the EBS volume attached to the instance."
+- **Replicas and failover**: For 1 writer, there can be up to 15 read replicas. Because replicas share storage, replication lag is small. Failover is typically within 30 seconds, and you can specify the replica promotion order (failover priority) using tiers.
+- **Aurora Serverless v2**: Scales automatically with load in ACU (Aurora Capacity Unit) increments. You set minimum and maximum ACUs, and it scales in seconds. It suits development environments with sparse access and workloads with large swings in load. v1 was designed to "pause when not in use," but v2 scales while running continuously. The exam also tends to ask about the differences between v1 and v2 (v2 supports Multi-AZ, read replicas, and Global Database).
+- **Aurora Global Database**: In addition to the primary Region, read-only clusters are placed in up to 5 secondary Regions. Cross-Region replication lag is typically under 1 second, and a secondary can be promoted to writer in under 1 minute. Use cases are low-latency reads from another Region and DR (disaster recovery) in the event of a Region failure.
+- **Backup and backtracking**: Automated backups and PITR are the same as RDS. Aurora-specific features include cloning (quickly creating a new cluster with the same data without copying storage) and Backtrack (for Aurora MySQL, rewinding the DB to a specified point in time, up to 72 hours). Cloning is used to create test environments, and Backtrack is used to undo erroneous writes.
+- **Positioning of Aurora vs. RDS**: Both are "managed relational DBs," but Aurora emphasizes cloud-oriented scale and availability, with "distributed, auto-expanding storage," "up to 15 replicas," "Global Database," and "Serverless v2." As a rough guide: choose RDS when you want to migrate an existing DB as-is without changing fine engine behavior, and Aurora when you want high availability and read scaling.
+
+## 3. How to Choose: Multi-AZ / Read Replicas / Aurora / Serverless (10 minutes)
+
+| Perspective | Multi-AZ (RDS) | Read replicas (RDS / Aurora) | Aurora Serverless v2 | Aurora Global Database |
+|---|---|---|---|---|
+| Purpose | Automatic failover on failure (availability) | Read distribution (scale) | Automatic scaling with load | Low-latency reads from another Region + DR |
+| Usable for reads? | Standby is not used | Usable | Usable | Secondaries are read-only |
+| Replication | Synchronous | Asynchronous | (Shared storage) | Asynchronous (typically under 1 second of lag) |
+| Suitable situations | Core DBs that "must not stop" | Read-heavy workloads that can tolerate some lag | Large, hard-to-predict load swings | Global deployment / Region DR |
+
+- **How to tell them apart on the exam**: "I want automatic switching on failure" → Multi-AZ. "Reads are heavy" → read replicas. "A read immediately after a write must not show stale values" → avoid read replicas and read from the writer. "Load is unpredictable" → Serverless v2. "I want fast reads from another Region too / I want to prepare for a Region failure" → Global Database.
+- **Organizing RPO / RTO**: Automated backups + PITR are about "the point you can restore to" (RPO is any point within the retention period; recovery takes tens of minutes as a new instance). Multi-AZ failover is about "downtime" (RTO is typically 1–2 minutes). Global Database promotion is about "RTO in a Region failure" (under 1 minute). Choose based on "how long can it be down" and "how far back must we be able to restore."
+- **How to view cost**: Multi-AZ charges for the standby as well. Read replicas are charged per replica. Serverless v2 charges only for the ACUs used, but if there is constant access, provisioned capacity can be cheaper. On the exam this also ties into Domain 3, "cost optimization," so choose "the minimum configuration that meets the requirements," not "cheap = correct."
+
+## 4. Mini Questions (15 minutes, answers below)
+
+**Q1**: There is an e-commerce site's order DB (MySQL). Reads have increased and the primary is getting overloaded, but the order confirmation screen immediately after a write must not display stale order details. How should this be configured? Which of Multi-AZ and read replicas is the answer to this problem?
+
+**Q2**: You want to prepare a core system's DB even for a failure of an entire Region. You want an RTO of under 1 minute. Which do you choose, Aurora Global Database or an RDS cross-Region read replica? Explain with your reasoning.
+
+**Q3**: A large number of simultaneous connections from Lambda to RDS is causing errors due to connection exhaustion. Other than lowering Lambda's concurrency, what countermeasures are there? Name two.
+
+### Answers and Explanations
+
+- **A1**: Add read replicas to distribute reads. However, "reads immediately after a write," such as the confirmation screen right after ordering, should read from the writer (primary), because replica lag could show stale values. Multi-AZ is not the answer to this problem: the standby cannot be used for reads, and its purpose is "not stopping." Read distribution and availability are solved by separate mechanisms.
+- **A2**: Choose Aurora Global Database. Replication lag to the secondary Region is typically under 1 second, and the secondary can be promoted to writer in under 1 minute, meeting the requirement of an RTO under 1 minute. An RDS cross-Region read replica can be promoted, but it does not assume promotion as fast or lag as low as Aurora Global Database. Note that choosing Aurora requires the engine to be Aurora MySQL / PostgreSQL.
+- **A3**: (1) Put RDS Proxy in between to pool connections. The proxy aggregates Lambda's connections and keeps down the number of simultaneous connections to the DB. (2) Use IAM database authentication for the Lambda execution role to reduce the burden of managing passwords for each connection (this does not itself reduce the number of connections, but it is standard operational practice). In addition, when Lambda is placed inside a VPC, reviewing the security group and subnet design and setting a concurrency limit relative to the DB's maximum number of connections (determined by instance class) is also a valid approach.
+
+## 5. Reflection Notes (remaining time)
+
+- Write today's three-line summary in your own words (e.g., "Not stopping = Multi-AZ / Reading fast = read replicas / Matching load = Serverless v2 / Another Region = Global Database").
+- Leave one line contrasting with tomorrow's (Fri 11/27) DynamoDB / S3: "Looking up one item at a time by key, with unpredictable read scaling, is DynamoDB; if you need searches with complex conditions or transactions, Aurora / RDS."
+- Leave one line of design notes for the weekend hands-on: "The reason for choosing DynamoDB as the place to store pipeline results is that key-based writes and reads from Lambda are fast and it scales serverlessly. RDS / Aurora are the options for situations needing complex joins or transactions."
+- Cleanup: Delete resources created in the hands-on when finished and check in Cost Explorer (see the budget alert sheet).
+
+## Related
+
+- Weekly plan: `week3-kickoff.md` (Thu 11/26 is Aurora / RDS, Fri 11/27 is DynamoDB and S3)
+- Day 1 sheet: `week3-day1-lambda-serverless.md` (Lambda's 15-minute limit, networking for Lambda inside a VPC)
+- Day 2 sheet: `week3-day2-ecs-eks-fargate.md` (long-running / always-on is ECS / Fargate)
+- Day 3 sheet: `week3-day3-stepfunctions-eventbridge-sqs-sns.md` (Step Functions Retry / Catch, idempotency)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before the hands-on, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide at booking). Exam fee 300 USD; the SAA 50% voucher expiry date has not been reported. Diagnostic test scores by domain have also not been reported, so we are proceeding in the default order.
+
+</div>
+
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第3週 週末ハンズオン・ランブック（土 11/28・日 11/29）
 
 作成日：2026-11-27（金）／対象：第3週（11/23〜29）の週末ハンズオン
@@ -109,3 +119,123 @@ S3 にファイルを置く → EventBridge ルール（PutObject を拾う）
 - Day 5 シート：`week3-day5-dynamodb-s3.md`（DynamoDBのパーティションキー設計、条件付き書き込み、S3のストレージクラス、週末ハンズオンの準備メモ）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 3 Weekend Hands-on Runbook (Sat 11/28 and Sun 11/29)
+
+Created: 2026-11-27 (Fri) / Scope: the weekend hands-on for Week 3 (11/23–29)
+Time required: 3–4 hours total over the weekend (about 1.5–2 hours each on Saturday and Sunday). This is the verification companion to the weekday sheets Day 1–Day 5 and contains no new explanations.
+Assumptions: Written for someone who has already passed SAA but has limited hands-on experience, with the steps and the "results to check" spelled out up front. Make a note of where you got stuck and how long things took (it becomes a useful record later).
+
+## Checks before you start (both days, 5 minutes)
+
+- [ ] Check that your budget alert is active (`week1-hands-on-budget-setup.md`: monthly cost budget, actuals at 50% / 80% / 100% plus forecast at 100%, and whether the notification email has been approved). Budgets only notifies you; it does not stop billing.
+- [ ] Use a test account. Do not mix it up with your everyday account. Do not do day-to-day work as the root user.
+- [ ] Use the Tokyo Region (ap-northeast-1) consistently.
+- [ ] Review your design notes (the verification items in Day 5 §5). The pipeline shape is as follows. An upload to S3 triggers Step Functions (Standard), which invokes Lambda, and Lambda writes the result to DynamoDB. There is no direct notification from S3 to Step Functions, so the trigger is passed via an EventBridge rule (which picks up the S3 PutObject).
+
+```
+Put a file in S3 → EventBridge rule (picks up PutObject)
+  → Step Functions (Standard) → Lambda (reads the contents and builds the result)
+  → Write the result to DynamoDB
+```
+
+## Saturday 11/28: Build the parts one at a time and verify Lambda on its own
+
+Goal: Create the S3 bucket, DynamoDB table, and Lambda function, and confirm that Lambda on its own can "read from S3 and write to DynamoDB." Isolate the behavior of each part before wiring them together on Sunday.
+
+### Steps
+
+1. Create an S3 bucket (e.g., `sap-c03-week3-pipeline-<your-identifier>`). Enable versioning. Leave Block Public Access enabled (do not make it public).
+2. Create a DynamoDB table (e.g., `Week3Results`). The partition key is `fileId` (string), with no sort key. Use on-demand capacity mode. Make sure the table name and key name match the Lambda code.
+3. Create a Lambda function (Python 3.x, least-privilege execution role). Attach only the following three permissions to the role.
+   - Read from the target S3 bucket (`s3:GetObject`, limited to the target bucket)
+   - Write to the target DynamoDB table (`dynamodb:PutItem`, limited to the target table)
+   - Write to CloudWatch Logs (for log output)
+4. Keep the Lambda processing to the following three steps only (do not make it complicated).
+   - Receive the S3 bucket name and key from the event.
+   - Read the object from S3 and check its contents (e.g., read `orderId` and `amount` from the JSON).
+   - Write the result to DynamoDB with a conditional write (`ConditionExpression: attribute_not_exists(fileId)`). Even if the same file is processed twice, the second write does not go through (idempotency).
+5. Put a test JSON file (e.g., `{"orderId": "order-001", "amount": 1200}`) in S3. Run Lambda with a test event that passes the S3 bucket name and key.
+
+### What to check (expected results)
+
+- [ ] The Lambda execution succeeds, and the "contents that were read" appear in CloudWatch Logs.
+- [ ] One item is written to DynamoDB, with key `fileId` equal to the key of the file you placed.
+- [ ] Running the same test event again causes the second attempt to fail on the conditional write (or the write is skipped). The result does not become two items. This is the DynamoDB-side answer to the "same event delivered twice" story from Day 1 and Day 3.
+- [ ] If you have time: deliberately pass a non-existent key and confirm that Lambda returns an error. Understanding how errors surface makes the meaning of Sunday's Retry / Catch clear.
+
+### The biggest pitfalls
+
+- **Do not attach broad permissions to the Lambda execution role.** Do not attach `s3:*`, `dynamodb:*`, or resource `*`. Limit it to the target bucket and table. This is exactly the "least privilege" story from Day 1.
+- **There is no need to put Lambda inside a VPC.** DynamoDB and S3 are reachable via a VPC endpoint (gateway type) or from outside a VPC. This time, place it outside a VPC and avoid the networking traps. If you do place it inside a VPC, remember the Day 1 point that "a NAT gateway or VPC endpoint is required."
+- **Check that the DynamoDB key name matches the key name in the Lambda code.** If they do not match, the write may succeed but reads will not find it. First look at the table contents directly in the console.
+- How to isolate problems when things do not work: (1) open the Lambda logs (CloudWatch Logs); (2) check whether the S3 object can be read (permissions, key name); (3) check whether the write to DynamoDB goes through (permissions, key name, condition expression); (4) check whether the execution role's permissions are limited to the target resources. Check one thing at a time; do not fix everything at once.
+
+### Saturday cleanup
+
+- [ ] The DynamoDB item created in testing may be left in place (you will use it for Sunday's checks). Keep the table itself.
+- [ ] Keep the S3 bucket and Lambda function (you will use them on Sunday).
+
+## Sunday 11/29: Wire it together with Step Functions and verify failure too
+
+Goal: Build the EventBridge → Step Functions (Standard) → Lambda → DynamoDB flow and confirm that the pipeline runs on an S3 upload alone. Deliberately cause a failure and check how Retry / Catch behave.
+
+### Steps
+
+1. Create a Step Functions state machine. Use the Standard type (the execution history is easy to read, and execution is exactly-once. Prioritize ease of learning and verification. Express is for "within 5 minutes, high volume, processing where duplicates are acceptable").
+2. Keep the state machine to the following two states only (do not make it complicated).
+   - **Task (Lambda invocation)**: Invoke the Lambda you created on Saturday. The input is the S3 bucket name and key passed from EventBridge.
+   - **Retry / Catch**: Attach a Retry to the Task (e.g., retry `Lambda.ServiceException` up to 3 times with exponential backoff). Use Catch to decide where to go if it still fails after retrying (e.g., proceed to a Fail state and record the execution as failed).
+3. Create an EventBridge rule. In the event pattern, pick up only S3 `PutObject`. Set the target to the state machine you created. Enable S3 event notifications and turn on notification to EventBridge (in the S3 bucket settings, enable sending notifications to EventBridge).
+4. Put a new test file (e.g., `order-002.json`) in S3. The pipeline should run on the upload alone.
+
+### What to check (expected results)
+
+- [ ] The S3 upload triggers the start of a Step Functions execution.
+- [ ] In the execution history, the Task succeeds and one result is written to DynamoDB.
+- [ ] Deliberately cause a failure: put broken JSON (e.g., `{broken content`) in S3. Confirm in the execution history that Lambda returns an error, Step Functions retries up to 3 times via Retry, and then proceeds to the Fail state via Catch. Also confirm that no result is written to DynamoDB.
+- [ ] After the failure, put correct JSON in again and the pipeline succeeds. The failed execution and the successful execution remain separately in the execution history.
+- [ ] If you have time: confirm that only the S3 key is passed as input to Step Functions. Check that the Day 3 design — keep large data in S3 and pass only the key to Step Functions — is being followed.
+
+### The biggest pitfalls
+
+- **The S3 event notification is not directed to EventBridge.** If you do not enable notifications to EventBridge in the S3 bucket settings, the rule will not fire. If an upload does not start an execution, look here first.
+- **The EventBridge event pattern does not match the events you want to pick up.** Check the pattern that picks up only events where `source` is `aws.s3` and `detail.eventName` is `PutObject`.
+- **The Step Functions execution role has no permission to invoke Lambda.** The execution role for the state machine needs the `lambda:InvokeFunction` permission. It is a different thing from the Lambda execution role.
+- **Payload limit (256 KB)**. Do not pass large data to Step Functions. Stick to the design of passing only the S3 key.
+- How to isolate problems when things do not work: (1) was the file placed in S3; (2) did the EventBridge rule fire (rule execution history, CloudWatch Logs); (3) did the Step Functions execution start (execution history); (4) was Lambda invoked (Lambda logs); (5) was it written to DynamoDB. Check one thing at a time; do not fix everything at once.
+
+### Sunday cleanup (do not forget)
+
+- [ ] Delete the state machine.
+- [ ] Delete the EventBridge rule.
+- [ ] Delete the Lambda function.
+- [ ] Delete the DynamoDB table.
+- [ ] Empty the S3 bucket and then delete it (if versioning is enabled, delete the old versions too).
+- [ ] Check the current month's actuals once in Cost Explorer.
+- [ ] Check against the budget alert checklist (`week1-hands-on-budget-setup.md`).
+
+## Weekend self-scoring (no answers provided — the kickoff checkpoints)
+
+1. You want to run batch processing on Lambda. Give two criteria for choosing between Lambda and ECS (Fargate).
+2. For order processing, you want to build a flow where "inventory is deducted after payment completes." Explain whether you would build it around Step Functions or SQS, and why.
+3. You want to store data that is read-heavy, with access centered on fetching one item at a time by key. Explain whether you would choose Aurora or DynamoDB, along with the cautions for partition key design.
+
+## Related
+
+- Weekly plan: `week3-kickoff.md` (overview of the weekend hands-on)
+- Day 1 sheet: `week3-day1-lambda-serverless.md` (Lambda's 15-minute limit, retries and idempotency for synchronous, asynchronous, and stream invocations, networking for Lambda inside a VPC)
+- Day 2 sheet: `week3-day2-ecs-eks-fargate.md` (long-running and always-on workloads go to ECS / Fargate, the difference between the task execution role and the task role)
+- Day 3 sheet: `week3-day3-stepfunctions-eventbridge-sqs-sns.md` (Step Functions Standard / Express, Retry / Catch, EventBridge event patterns)
+- Day 4 sheet: `week3-day4-aurora-rds.md` (Aurora / RDS; the contrast for why DynamoDB is chosen for this pipeline)
+- Day 5 sheet: `week3-day5-dynamodb-s3.md` (DynamoDB partition key design, conditional writes, S3 storage classes, preparation notes for the weekend hands-on)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before the hands-on, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide when booking). Exam fee: 300 USD.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

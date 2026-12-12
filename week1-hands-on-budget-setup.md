@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第1週の締め：ハンズオン用アカウントの予算ガードレール（10分）
 
 作成日：2026-11-15（日）／第1週（11/9〜15）の最終日
@@ -50,3 +60,64 @@
 - 第2週プラン：`week2-kickoff.md`
 - Day 1 シート：`week2-day1-organizations-scp.md`
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 1 Wrap-up: Budget Guardrails for the Hands-On Account (10 minutes)
+
+Created: 2026-11-15 (Sun) / final day of Week 1 (11/9–15)
+Purpose: Before next weekend's hands-on on 11/21 (Sat)–22 (Sun) (Organizations / OU / SCP, two VPCs + VPC Lattice), set up just the alerts to prevent unexpected charges. This is not studying itself, just one piece of preparation. No reply needed.
+
+## Why now
+
+- The Week 1 plan included "prepare a hands-on account and budget alerts," but unlike the diagnostic, the Week 2 plan, and the Day 1 sheet, I had not handed it over as a procedure guide.
+- Budgets is not a cap (hard cap). It only sends alerts; billing itself does not stop. On that premise, the aim is to put a mechanism in place first so you will notice.
+
+## Procedure (console, about 10 minutes)
+
+### 1. Create a monthly cost budget
+
+1. Sign in to the AWS Management Console → **Billing and Cost Management → Budgets → Create budget**.
+2. Choose **Cost budget**. If using a template (simplified), choose **Monthly cost budget**.
+3. Enter an amount. As an example for a study account, **10 USD/month** (you may change it to an amount you are comfortable with).
+4. Enter alert thresholds (if using custom settings). Guideline: actual cost **50% / 80% / 100%**, forecasted cost **100%**.
+5. Enter the email address for notifications, then **Create budget**.
+6. When the confirmation email arrives, open it and confirm. Notifications will not arrive until confirmation is complete.
+
+Source: AWS official "Creating a cost budget" https://docs.aws.amazon.com/cost-management/latest/userguide/create-cost-budget.html — procedure confirmed by search on 2026-11-15. The 10 USD amount is an example for a study account from an explainer article on the same procedure, not a required amount.
+
+### 2. While you're at it, free double coverage (optional, 2 minutes)
+
+- In **Billing preferences**, enable Free Tier alerts and register an email address.
+- On the same screen, enable CloudWatch billing alerts (billing metrics are only emitted in us-east-1).
+
+## Commitments for the hands-on days (11/21–22)
+
+- Use a test account / OU. Do not mix it with your everyday account.
+- Do not do daily work as the root user. Sign in via IAM Identity Center / an IAM role.
+- When finished, delete the VPC Lattice-related resources and the two VPCs, and check the current month's actual cost once in Cost Explorer.
+- If an alert arrives, first check what is still running (VPC Lattice, NAT, EC2, etc.).
+
+## Checklist (✓ when done)
+
+- [ ] Created a monthly cost budget (amount: ____ USD)
+- [ ] Confirmed the notification email
+- [ ] Enabled Free Tier alerts (optional)
+- [ ] Decided on the hands-on account (account: ____)
+
+## Things not covered here
+
+- This sheet does not ask about your diagnostic 10-question scores by domain or the expiry date of the SAA 50% voucher. If you let me know when you find out, I will reflect it in the plan.
+- Day 1 on Monday 11/16 can start as-is with the study sheet handed over on 11/14 (`week2-day1-organizations-scp.md`). This sheet is preparation for that.
+
+## Related
+
+- Week 2 plan: `week2-kickoff.md`
+- Day 1 sheet: `week2-day1-organizations-scp.md`
+- Passing score: 720/1000 (reconfirm in the official guide at booking). Exam fee 300 USD.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

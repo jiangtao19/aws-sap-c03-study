@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第4週 Day 1（月 11/30）学習シート：IAMの深掘り
 
 所要：60分（復習10分＋概念・実行モデル25分＋使い分け10分＋問題15分）。分野②（セキュリティ／コンプライアンス／ガバナンス）。第4週の土台で、分野②の深掘りの初日。第2週のOrganizations／SCPと突き合わせて、「組織の拒否」と「アカウント内の許可」の役割分担を整理する。週末（12/5〜6）のKMS暗号化S3＋最小権限IAMロール＋Config検出ハンズオンの予習にもなる。
@@ -83,3 +93,97 @@ ABAC（属性ベースアクセス制御）は、タグなどの属性でアク�
 - 週末ハンズオン・ランブック：`week3-weekend-hands-on-runbook.md`（今週末 11/28〜29 のサーバーレスパイプライン・ハンズオン。今日の IAM の考え方は、その Lambda 実行ロールの最小権限にもつながる）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 4 Day 1 (Mon 11/30) Study Sheet: IAM Deep Dive
+
+Time required: 60 minutes (review 10 minutes + concepts and execution model 25 minutes + choosing the right approach 10 minutes + questions 15 minutes). Domain 2 (security / compliance / governance). This is the foundation for Week 4 and the first day of the Domain 2 deep dive. Cross-check it against Organizations / SCPs from Week 2 to sort out the division of roles between "denial at the organization level" and "permission within an account." It also serves as preparation for the weekend (12/5–6) hands-on exercise on KMS-encrypted S3 + least-privilege IAM roles + Config detection.
+
+## 0. Review: Connecting to Week 2 (10 minutes)
+
+- An SCP is not a "permission" but a "ceiling (guardrail)." Even if IAM allows something, it cannot be used if an SCP denies it. SCPs do not apply to the management account.
+- Today's IAM is also a mechanism that decides "who can do what, and how far," but it operates at a different layer from SCPs. If an SCP is an organization-level ceiling, then an IAM policy is a permission within an account, and a permissions boundary is a ceiling handed to someone who creates IAM entities within that account — that is how the layers stack.
+- Today's keywords are "federation," "permissions boundary," and "ABAC." The exam often presents situations where "a single policy is not enough." Learn as a set which layer each rule belongs in.
+
+## 1. IAM Evaluation Logic: Permission Is the "Intersection of Stacked Ceilings" (15 minutes)
+
+Effective IAM permissions are not decided by a single policy. When multiple policies stack, what can be used is only "what passes through every ceiling." The key points of the evaluation order are as follows.
+
+- **An explicit deny takes top priority.** If even one policy contains an explicit deny, that operation cannot be performed. This applies equally to SCPs, permissions boundaries, IAM policies, and resource-based policies.
+- **If there is no allow at all, it is an implicit deny.** An operation that nothing allows cannot be used, even if it is not explicitly denied.
+- **Ceilings "narrow" rather than "grant."** Neither an SCP nor a permissions boundary allows anything by itself. Of the scope allowed by the IAM policy, only the scope the ceiling permits remains. In other words, effective permissions are the intersection "IAM policy ∩ SCP ∩ permissions boundary (+ session policy)."
+- **With a resource-based policy, within the same account an allow from either the IAM policy or the resource-based policy is enough, but a principal in a different account needs allows from both.** Even if an S3 bucket policy allows another account, it cannot be used unless the IAM policy on that account's side also allows it. This is frequently tested in cross-account scenarios.
+
+**Permissions boundary**: A managed policy (an AWS managed policy or a customer managed policy) attached to an IAM user/role solely as a ceiling. An entity with a boundary attached cannot operate beyond the scope the boundary allows. Because a boundary alone allows nothing, it must always be combined with an IAM policy.
+
+- Suitable scenario: when you want to give developers "permission to create IAM roles" but do not want the roles they create to have administrator permissions. Require a permissions boundary on the roles developers create, so they can create roles only within the boundary's scope.
+- Difference from SCPs: an SCP is a ceiling at the organization (OU/account) level, decided by administrators. A permissions boundary is a ceiling at the IAM entity level within an account, used when delegating IAM. Both are "ceilings" and grant no permission — that point is the same.
+- How to tell them apart on the exam: "I want to delegate IAM creation to developers but prevent permission runaway" → permissions boundary. "I want to stop creation of unencrypted S3 buckets across the whole organization" → SCP.
+
+## 2. Federation and IAM Identity Center: Entering AWS with an External Identity (10 minutes)
+
+Federation is the mechanism for letting people authenticated by an internal IdP (Entra ID, Okta, etc.) or an external authentication platform into AWS without creating IAM users. Its advantage is that you do not need to distribute long-term access keys.
+
+- **SAML 2.0 federation**: Connect the corporate IdP to an AWS SAML provider and call `AssumeRoleWithSAML` with the SAML assertion issued by the IdP. In the trust policy, write conditions on the IdP and SAML attributes (`saml:aud`, group attributes, etc.). This is the standard form for employees entering the AWS console/CLI.
+- **OIDC federation**: Connect to an OIDC provider such as GitHub Actions, Google, or Facebook and call `AssumeRoleWithWebIdentity`. In the trust policy, write conditions on the issuer (`token.actions.githubusercontent.com`, etc.) and claims such as repository and branch. This is the standard form for entering AWS from CI/CD. Not placing long-term access keys in the repository is a point that often appears on the exam.
+- **IAM Identity Center (formerly AWS SSO)**: A mechanism for centrally managing access across multiple accounts. It can connect to an external IdP, or Identity Center itself can serve as the IdP. The unit of access is a "permission set," which bundles an IAM policy + permissions boundary + session duration. Permission sets are assigned by combination of account and user/group. Users/groups on the IdP side can be synchronized via SCIM.
+- **Choosing between federation and Identity Center**: If you only need to let employees into a single account, SAML/OIDC federation is enough. If you want to assign job-based permission sets in bulk across multiple accounts, use Identity Center. On the exam this appears as: "In a multi-account setup, I want developers to enter only the development account, with read-only permission" → Identity Center permission sets.
+
+**Cross-account role**: When accessing resources in another account, create a role in the account being accessed and write the "caller's account (or role)" as the principal in the trust policy. The caller receives temporary credentials via `sts:AssumeRole`. The default session duration is 1 hour and can be extended per role up to a maximum of 12 hours.
+
+- **External ID**: When handing a role to a third party (such as a vendor), write an external ID as a condition in the trust policy. The third party must present that external ID when calling AssumeRole, which prevents the "confused deputy" problem of someone else's role being used without authorization.
+- **Difference from resource-based policies**: Another method is to directly allow another account in an S3 bucket policy, etc. The advantage of using a role is that it hands temporary credentials to the caller and lets you trace "who assumed the role" in CloudTrail. On the exam this appears as: "I want Lambda in another account to read KMS-encrypted S3 in my account" → three places: role + key policy + bucket policy (the first Week 4 checkpoint question).
+
+## 3. ABAC: Dynamically Deciding "Who Can Access What" with Tags (10 minutes)
+
+ABAC (attribute-based access control) is a method of deciding access based on attributes such as tags. Instead of increasing roles and policies for each job function, "allow if the tags match" is enough.
+
+- **Condition keys used**: `aws:PrincipalTag/<tag key>` (the caller's tag), `aws:ResourceTag/<tag key>` (the target resource's tag), `aws:RequestTag/<tag key>` (a tag attached at request time). Example: allow S3 reads only when `aws:PrincipalTag/team` and `aws:ResourceTag/team` match.
+- **Session tags**: A mechanism for passing tags when calling AssumeRole. It requires permission for `sts:TagSession` and an `aws:RequestTag` condition in the trust policy. The standard pattern is to load IdP attributes (such as department) into session tags through federation and use them in ABAC conditions.
+- **Difference from RBAC**: RBAC is the method of "creating a policy for each job function (role)." Policies increase every time a job function is added. ABAC is the method of "creating one tag rule," so policies do not need to increase even as teams and projects grow. On the exam this appears as: "I don't want to recreate roles every time a team is added" → ABAC; "I want to assign fixed permissions by job function" → RBAC / permission sets.
+- **Cautions**: Make sure people who can change tags cannot broaden their own permissions. Exclude tag changes (`s3:PutObjectTagging`, etc.) and tagging permissions from the scope of ABAC, or restrict them separately. Also note that for resources without tags, the ABAC condition will not match and the result is an implicit deny.
+
+| Mechanism | Unit | Grants or narrows? | Suitable scenario |
+|---|---|---|---|
+| SCP | Organization / OU / account | Narrows (ceiling) | Organization-wide guardrails (e.g., prohibiting unencrypted S3) |
+| IAM policy | User / group / role | Grants (permission) | Deciding "what can be done" within an account |
+| Permissions boundary | IAM entity | Narrows (ceiling) | Delegating IAM creation while narrowing the permissions of roles created |
+| Resource-based policy | Resource (S3, etc.) | Grants (permission) | Direct permission for another account or a specific principal |
+| ABAC (tag conditions) | Attribute (tag) | Dynamically decides the conditions for granting | Scenarios where you do not want policies to increase as teams/projects grow |
+| Federation / Identity Center | External identity | Decides the entry point | Letting employees / CI/CD in without IAM users |
+
+## 4. Mini Questions (15 minutes, answers below)
+
+**Q1**: You want Lambda in another account to read S3 objects encrypted with KMS in your account. Explain where to write what across the key policy, IAM policy, and bucket policy, together with why a single place is not enough.
+
+**Q2**: You want to give developers "permission to create IAM roles." However, the roles they create must not have administrator permissions. Which do you use, an SCP or a permissions boundary? Explain, including the difference between the two.
+
+**Q3**: You want to separate S3 bucket read permissions by team. You do not want to recreate roles every time a team is added. How do you design this with ABAC? Explain, including cautions when attaching tags.
+
+### Answers and Explanations
+
+- **A1**: Write in all three places. (1) In the bucket policy, write the other account's Lambda execution role as the principal and allow `s3:GetObject`. (2) In the IAM policy on the Lambda execution role side as well, allow `s3:GetObject` on the target bucket (a principal in another account needs allows from both the resource side and the identity side). (3) In the KMS key policy, allow `kms:Decrypt` for the other account's Lambda execution role (a KMS key cannot be used with an IAM policy alone without an allow in the key policy). With only one place, another layer produces an implicit deny and the object cannot be read. The key point is that reading encrypted S3 requires both "S3 permission" and "KMS permission."
+- **A2**: Use a permissions boundary. Require, as a permissions boundary on the roles developers create, a managed policy that does not include administrator permissions. Because developers can create roles only within the boundary's scope, the roles they create never have administrator permissions. An SCP is a ceiling at the organization/account level and is not suited to the IAM delegation scenario of "narrowing the permissions of roles developers create." The key distinction: an SCP stops "operations that must not be used anywhere in the organization," while a permissions boundary is "a ceiling handed to someone who creates IAM within an account."
+- **A3**: Design it with ABAC. Attach a `team` tag to the S3 bucket (or objects), and attach `team` to the caller's session tags (or IAM role tags) as well. In the IAM policy, write a condition allowing `s3:GetObject` only when `aws:PrincipalTag/team` and `aws:ResourceTag/team` match. Even as teams grow, attaching tags is enough and policies do not need to increase. The caution is to restrict tag-change permissions. If anyone can change `s3:PutObjectTagging`, etc., they could rewrite their own `team` tag and read another team's bucket. Exclude tagging permissions from the scope of ABAC, or narrow them to administrators only.
+
+## 5. Reflection Notes (remaining time)
+
+- Write today's three-line summary in your own words (example: "Permission is an intersection / ceilings do not grant / decide dynamically with tags").
+- Decide the verification items for the weekend hands-on: "Create an S3 bucket encrypted with KMS and confirm it can be read and written only from a least-privilege IAM role. Isolate issues in the order: key policy → IAM policy → bucket policy."
+- Cleanup: delete resources created in the hands-on when finished and confirm in Cost Explorer (see the budget alert sheet).
+
+## Related
+
+- Weekly plan: `week4-kickoff.md` (Mon 11/30 is the IAM deep dive, Tue 12/1 is encryption and KMS, and the weekend is the KMS-encrypted S3 + least-privilege IAM role + Config detection hands-on)
+- Day 1 sheet: `week2-day1-organizations-scp.md` (Organizations framework, SCP evaluation logic, SCP vs. IAM comparison)
+- Day 2 sheet: `week2-day2-scp-examples.md` (SCP examples, denying creation of unencrypted S3)
+- Weekend hands-on runbook: `week3-weekend-hands-on-runbook.md` (this weekend 11/28–29 serverless pipeline hands-on. Today's IAM thinking also connects to least privilege for that Lambda execution role)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before the hands-on, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide when booking). Exam fee 300 USD; the SAA 50% voucher expiration date has not been reported. Domain scores from the diagnostic test have also not been reported, so we are proceeding in the default order.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

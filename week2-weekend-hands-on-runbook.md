@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第2週 週末ハンズオン・ランブック（土 11/21・日 11/22）
 
 作成日：2026-11-20（金）／対象：第2週（11/16〜22）の週末ハンズオン
@@ -122,3 +132,136 @@
 - Day 4 シート：`week2-day4-hybrid-dns.md`（ハイブリッド接続と DNS。L3 と L7 の対比）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 2 Weekend Hands-On Runbook (Sat 11/21, Sun 11/22)
+
+Created: 2026-11-20 (Fri) / Scope: Weekend hands-on for Week 2 (11/16–22)
+Time required: 3–4 hours total over the weekend (about 1.5–2 hours each on Saturday and Sunday). This is the verification companion to the weekday sheets Day 1–Day 4 and contains no new explanations.
+Assumptions: Written for someone who has passed SAA but has limited hands-on experience, with the steps and the "results to check" spelled out in advance. Note down where you got stuck and how long it took (that record pays off later).
+
+## Before You Start (both days, 5 minutes)
+
+- [ ] Confirm the budget alert is active (`week1-hands-on-budget-setup.md`: monthly cost budget, actuals at 50% / 80% / 100% + forecast at 100%, and whether the notification email has been approved). Budgets only notifies; it does not stop charges.
+- [ ] Use a test account / OU. Do not mix it with your everyday account. Do not do routine work as the root user.
+- [ ] Use the Tokyo Region (ap-northeast-1) consistently.
+
+## Saturday 11/21: Verifying Organizations / OU / SCP
+
+Goal: Attach an SCP to a test OU and actually confirm that "creating and writing to an unencrypted S3 bucket is denied."
+
+### Steps
+
+1. Enable Organizations (only if not already enabled; skip this step if an organization already exists).
+2. Create a test OU (e.g., `TestOU`). Put the verification account in this OU.
+3. Create one SCP. Combine the Day 1 CreateBucket pattern and the Day 2 PutObject pattern **into a single SCP** (enforcing encryption is a two-stage defense: creation + writes. Either one alone leaves a hole).
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyUnencryptedBucketCreation",
+      "Effect": "Deny",
+      "Action": "s3:CreateBucket",
+      "Resource": "arn:aws:s3:::*",
+      "Condition": {
+        "StringNotEquals": {
+          "s3:x-amz-server-side-encryption": ["AES256", "aws:kms"]
+        },
+        "Null": { "s3:x-amz-server-side-encryption": "true" }
+      }
+    },
+    {
+      "Sid": "DenyUnencryptedPutObject",
+      "Effect": "Deny",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::*/*",
+      "Condition": {
+        "StringNotEquals": {
+          "s3:x-amz-server-side-encryption": ["AES256", "aws:kms"]
+        },
+        "Null": { "s3:x-amz-server-side-encryption": "true" }
+      }
+    }
+  ]
+}
+```
+
+4. Attach the SCP you created to the test OU. Leave `FullAWSAccess` in place (removing it leaves you unable to do anything).
+5. Check the policy syntax in the console before attaching it.
+
+### What to Check (expected results)
+
+- [ ] `CreateBucket` without encryption → **denied** (AccessDenied).
+- [ ] `CreateBucket` with encryption (AES256 or aws:kms) → **succeeds**.
+- [ ] `PutObject` without encryption to an existing bucket → **denied**.
+- [ ] If you have time: with a Region-restriction SCP (the Day 2 §1 pattern), confirm that launching EC2 outside Tokyo is denied while creating an IAM user goes through (IAM is a global service and is excluded via `NotAction`).
+
+### The Biggest Pitfall
+
+- **SCPs do not apply to the management account.** Always verify in a member account in the test OU. Trying it in the management account and finding "it's not denied" is not a misconfiguration — it's by design.
+- The root user of a member account is also subject to SCP restrictions. The root user of the management account is not.
+- If it isn't denied, check in this order: ① Is the SCP attached to the test OU / account (not the management account)? ② Policy syntax and condition keys (`s3:x-amz-server-side-encryption`) ③ Wait a few minutes for the SCP to propagate ④ For the success case, is it also allowed by the IAM policy (an SCP grants no permissions)?
+- Fallback if it doesn't work: switch to verifying with an IAM policy + AWS Config rule (see the prevention / detection / recording breakdown in Day 2 §4).
+
+### Saturday Cleanup
+
+- [ ] Delete the verification bucket (if you created one).
+- [ ] The SCP and test OU can stay, as they won't interfere with Sunday's work. When they're no longer needed after next week, detach before deleting.
+
+## Sunday 11/22: Two VPCs + VPC Lattice Connectivity Check
+
+Goal: Create two VPCs, publish a service with VPC Lattice, and confirm connectivity via its DNS name. Switch authentication from `NONE` to `AWS_IAM` and confirm that requests are denied.
+
+### Steps
+
+1. Create two VPCs. Their CIDRs may overlap (e.g., both `10.0.0.0/16`). Lattice is L7 and service-based, so this also confirms that overlapping CIDRs are not a problem. With peering or Transit Gateway, overlap is not allowed.
+2. Create a service network and associate the two VPCs with it. Also remember that a VPC can be directly associated with only one service network.
+3. Create a service (listener: port and protocol, rules, target group). Behind the target group is one of ALB / EC2 / Lambda / IP.
+4. From the client-side VPC, call the service's DNS name (`xxx.vpc-lattice-svcs.…`). The client side needs no route to the other VPC and no VPC peering.
+
+### What to Check (expected results)
+
+- [ ] With authentication set to `NONE`, calling via the DNS name **succeeds**.
+- [ ] Switch authentication to `AWS_IAM`. An unsigned call is **denied**.
+- [ ] A signed call (SigV4, signing name `vpc-lattice-svcs`) **succeeds**. The caller's IAM policy (permission for `vpc-lattice-svcs:Invoke`) is also required.
+- [ ] If you have time: in the Lattice access logs (CloudWatch Logs / S3), check who called which service.
+- [ ] Note down how long it took and where you got stuck.
+
+### The Three Authentication Gates to Remember (a deny at any one of them blocks the call)
+
+1. The caller's IAM policy (`vpc-lattice-svcs:Invoke`)
+2. The service network auth policy (a coarse guardrail)
+3. The service auth policy (fine-grained control; e.g., only the `checkout` role can call `POST /payments`)
+
+### Sunday Cleanup (don't forget)
+
+- [ ] Delete the service.
+- [ ] Delete the service network.
+- [ ] Delete the two VPCs.
+- [ ] Check the current month's actuals once in Cost Explorer.
+- [ ] Check against the budget alert checklist (`week1-hands-on-budget-setup.md`).
+
+## Weekend Self-Check (no answers provided — kickoff checkpoints)
+
+1. You want to use an SCP to "prohibit creating resources in a specific Region." Which policy elements do you use and how do you write it, and how does it differ from an IAM policy?
+2. You want to publish and discover services across three VPCs. Give two criteria for choosing between VPC Lattice and Transit Gateway + PrivateLink.
+3. Prevent accidents where a public S3 bucket is mistakenly created in a development account. Explain the division of roles among prevention (SCP), detection (Config), and recording (CloudTrail).
+
+## Related
+
+- Weekly plan: `week2-kickoff.md` (overview of the weekend hands-on)
+- Day 1 sheet: `week2-day1-organizations-scp.md` (SCP evaluation logic, CreateBucket pattern)
+- Day 2 sheet: `week2-day2-scp-examples.md` (Region restriction, PutObject pattern, effect on root)
+- Day 3 sheet: `week2-day3-vpc-lattice.md` (Lattice framework, the three authentication gates, comparison table)
+- Day 4 sheet: `week2-day4-hybrid-dns.md` (hybrid connectivity and DNS; L3 vs. L7 contrast)
+- Budget alert: `week1-hands-on-budget-setup.md` (pre-hands-on guardrails, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide when booking). Exam fee: 300 USD.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

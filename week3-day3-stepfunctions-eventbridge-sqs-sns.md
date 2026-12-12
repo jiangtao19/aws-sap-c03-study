@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第3週 Day 3（水 11/25）学習シート：Step Functions／EventBridge／SQS／SNS
 
 所要：60分（復習10分＋概念・実行モデル25分＋使い分け10分＋問題15分）。分野①（アーキテクチャ設計と実装）。Day 1のLambda（最大15分・イベント駆動）とDay 2のECS（長時間・常駐）のあいだをつなぐ「つなぎ方」の回。週末（11/28〜29）のサーバーレスパイプライン・ハンズオン（S3 → Lambda → DynamoDB を Step Functions でつなぐ）の中心になるため、今日の内容がそのままハンズオンの設計図になる。
@@ -109,3 +119,125 @@ Step Functionsは、複数の処理を順番・分岐・並列でつなぐオー
 - Day 2 シート：`week3-day2-ecs-eks-fargate.md`（長時間・常駐はECS／Fargate、タスク実行ロールとタスクロールの違い）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
+
+</div>
+
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 3 Day 3 (Wed 11/25) Study Sheet: Step Functions / EventBridge / SQS / SNS
+
+Time required: 60 minutes (review 10 min + concepts/execution model 25 min + choosing between services 10 min + questions 15 min). Domain 1 (architecture design and implementation). This session covers "how to connect things," bridging Day 1's Lambda (max 15 minutes, event-driven) and Day 2's ECS (long-running, always-on). It is central to the weekend (11/28–29) serverless pipeline hands-on (connecting S3 → Lambda → DynamoDB with Step Functions), so today's content becomes the blueprint for that hands-on.
+
+## 0. Review: Connecting to Day 1 and Day 2 (10 min)
+
+- Day 1 key points: Lambda is event-driven with a 15-minute maximum. Failure behavior depends on the invocation type (synchronous: the caller retries; asynchronous: up to 2 automatic retries + DLQ/Destination; polling from SQS etc.: the message returns to the queue after the visibility timeout). Assume the same event may arrive twice and write processing to be idempotent.
+- Day 2 key points: Processing that exceeds 15 minutes or runs continuously moves to ECS (Fargate). Separate permissions into "infrastructure side = execution role, application side = task role."
+- Today's keywords are "orchestration," "events," and "queues." If Lambda is "a single unit of processing," Step Functions is "the flow of processing," EventBridge is "delivery of events," and SQS/SNS are "handing off work." The exam asks directly "what do you connect, and how."
+- Connection to the weekend hands-on: An upload to S3 triggers Lambda, which writes results to DynamoDB, and Step Functions connects this flow. Today's Retry/Catch and the Standard/Express choice become the design decisions for the hands-on.
+
+## 1. Step Functions: Representing Processing Flow as a State Machine (15 min)
+
+Step Functions is an orchestration service that connects multiple units of processing in sequence, branches, and parallel paths. It can connect 200+ AWS services such as Lambda, ECS tasks, SQS, and DynamoDB without writing code (using Amazon States Language / Workflow Studio). Each step is a "state," and the whole state machine is a "workflow."
+
+- **Main state types**:
+  - **Task**: Actual processing (invoking Lambda, running an ECS task, writing to DynamoDB, etc.).
+  - **Choice**: Conditional branching (if). Example: "If payment succeeds, reserve inventory; if it fails, go to cancellation."
+  - **Parallel**: Runs multiple units of processing in parallel. Example: After an order, run "inventory reservation" and "email sending" at the same time.
+  - **Map**: Repeats the same processing for each element of a list. In distributed mode (Distributed Map), large amounts of data in S3 can be processed in parallel.
+  - **Wait / Pass / Succeed / Fail**: Wait, pass through, normal termination, abnormal termination.
+- **Two workflow types (a distinction frequently tested)**:
+
+| Aspect | Standard workflow | Express workflow |
+|---|---|---|
+| Execution duration | Up to 1 year | Up to 5 minutes |
+| Execution semantics | Exactly-once execution | At-least-once execution |
+| Pricing | Per state transition | Per request + execution duration |
+| Suitable scenarios | Long-running business flows that must execute exactly once (order processing, approval flows) | Short, high-frequency, high-volume event processing (IoT data transformation, streaming processing) |
+| Execution history | Kept in detail (up to 25,000 events) | Mainly output to CloudWatch Logs |
+
+  - The weekend hands-on pipeline (S3 → Lambda → DynamoDB) is short, but Standard is chosen for ease of learning and verification. Remember: Express is for "within 5 minutes, high volume, processing that tolerates duplication."
+- **Error handling: Retry and Catch**: Declare what happens when a Task fails, per state.
+  - **Retry**: Retries on specified errors. `ErrorEquals` (target errors), `IntervalSeconds` (wait before the first retry), `MaxAttempts` (number of attempts), `BackoffRate` (wait-time multiplier = exponential backoff). Example: For `Lambda.ServiceException`, retry up to 3 times, doubling the wait each time.
+  - **Catch**: The destination when retries still fail (or when not retrying). Separate errors with `ErrorEquals` and proceed via `Next` to a fallback state (e.g., send to a DLQ, record the failure and end).
+  - If neither Retry nor Catch is written, the whole workflow fails at the point of failure. Including "what happens, and how do we escape" in the design is how Step Functions is meant to be used.
+- **Waiting on external systems**: There is the `.sync` pattern (wait for an ECS task or Batch job to complete) and `.waitForTaskToken` (callback pattern: resume when an external system returns the task token). Use task tokens for approval flows (wait until a person approves).
+- **Limits**: Input/output payload per execution is up to 256 KB. Put large data in S3 and design so Step Functions only passes the S3 key. Execution history is up to 25,000 events.
+
+## 2. EventBridge and SQS/SNS: Three Mechanisms for Delivering Events (10 min)
+
+### EventBridge: Delivering "Events" via an Event Bus
+
+- **Model**: Event sources (AWS services, SaaS, custom apps) send events to an event bus, rules select those matching an event pattern, and deliver them to targets (Lambda, Step Functions, SQS, SNS, etc.). Sender and receiver do not know each other (loose coupling).
+- **Event pattern**: Written in JSON to specify "which events to react to." Example: Pick up only events where `source` is `aws.s3` and `detail.eventName` is `PutObject`. It is not exact matching; only events matching the pattern are delivered.
+- **Bus types**: Default bus (AWS service events), custom bus (for custom apps), partner bus (SaaS integration). Cross-account event delivery is also possible.
+- **Useful features**: Archive (store events and replay = resend them later), schema registry (register and share event types), EventBridge Scheduler (scheduled and recurring execution. Scheduler is a separate service from EventBridge and can create large numbers of one-time and recurring executions).
+- **EventBridge Pipes**: Connects source (SQS, Kinesis, DynamoDB Streams, etc.) → filter/transformation (enrichment) → target, without code. Polling and transformation can be left to Pipes.
+
+### SQS: Queuing "Work" to Hand It Off
+
+- **Model**: The sender puts a message in the queue, and the receiver takes it out and processes it. Even if the receiver stops, messages remain in the queue (buffer). Polling is done by the receiver (such as Lambda's event source mapping).
+- **Two queue types (a distinction frequently tested)**:
+
+| Aspect | Standard queue | FIFO queue |
+|---|---|---|
+| Delivery | At-least-once. Duplicates can occur | Exactly-once processing. Duplicates are removed |
+| Ordering | No guarantee | Order guaranteed per message group ID |
+| Throughput | Nearly unlimited | 300 messages/second (up to 3,000/second with batching) |
+| Suitable scenarios | High-volume processing that does not care about ordering or duplication | Processing where "order and no duplicates" are mandatory, such as order processing |
+
+  - In FIFO, messages with the same message group ID are processed in order. Deduplication uses a deduplication ID (or content-based deduplication) to reject identical messages within 5 minutes.
+- **Mechanisms to remember**: Visibility timeout (time during processing when the message is hidden from other receivers; if processing does not finish, it returns to the queue), long polling (wait up to 20 seconds before returning an empty response; reduces empty calls), delay queue (delay up to 15 minutes), dead-letter queue (DLQ: destination for messages not received after a specified count; the count is set with `maxReceiveCount`), message retention period (up to 14 days, default 4 days), message size limit 256 KB.
+
+### SNS: Spreading "Notifications" via Topics
+
+- **Model**: Publish/subscribe. When the sender publishes once to a topic, it is delivered to all subscribed receivers (SQS, Lambda, HTTP/S, email, SMS, etc.). The star of fan-out (spreading one event to multiple units of processing).
+- **Filter policy**: On the subscriber side, filter by message attributes: "receive only those with this attribute value." Example: On an order topic, deliver only "region = Tokyo" messages to the Tokyo team's queue.
+- **FIFO topic**: Combined with FIFO queues, enables fan-out with ordering and deduplication. Standard and FIFO topics are combined with the corresponding queue type.
+- **Difference between SNS and SQS**: If "the destination is fixed and work is queued for processing," use SQS; if "there are multiple destinations and immediate notification is needed," use SNS. The combination (SNS topic → multiple SQS queues) is the classic fan-out pattern.
+
+## 3. Choosing Between Them: Step Functions / EventBridge / SQS / SNS (10 min)
+
+| Aspect | Step Functions | EventBridge | SQS | SNS |
+|---|---|---|---|---|
+| Role | Controls processing flow (order, branching, retries) | Selects events by condition and delivers them | Queues work and hands it off in order | Spreads notifications to multiple receivers |
+| Sender and receiver | Tightly connected (design the flow) | Loosely coupled (do not know each other) | Loosely coupled (via a queue) | Loosely coupled (via a topic) |
+| Failure behavior | Handled within the flow via Retry/Catch | If the target fails, goes to a DLQ (configurable per rule) | Returns after visibility timeout; to DLQ when count exceeded | Delivery failures retried, then to DLQ (configurable per subscription) |
+| Suitable scenarios | "Business flows with steps" such as payment → inventory → shipping | "When this event happens, run that processing" | Buffering when processing cannot keep up, ordered processing | When one event must be announced to multiple units of processing |
+
+- **How to tell them apart on the exam**: "Steps, branching, approvals" → Step Functions. "React when an event happens" → EventBridge. "Processing cannot keep up / process later" → SQS. "Notify multiple receivers" → SNS.
+- **Classic combination**: EventBridge (event) → Step Functions (flow) → SQS (handoff to each unit of processing) → Lambda (processing). In the weekend hands-on, the shape is S3 event → Step Functions → Lambda → DynamoDB, with Step Functions handling the "flow" part.
+- **Idempotency connection**: Day 1's "the same event arrives twice" applies to every mechanism here. SQS standard queues, SNS, and EventBridge can all deliver at least once, so receiver (Lambda) processing must be written idempotently. The "exactly once" of FIFO queues and Step Functions Standard is an option to reduce that burden.
+
+## 4. Mini Questions (15 min, answers below)
+
+**Q1**: In order processing, you want to build a flow of "reserve inventory only after payment completes." Should Step Functions or SQS be at the center? Explain with reasons. Include how to handle a temporary failure of the payment call.
+
+**Q2**: Order messages are processed with SQS. Requirements: "the same order must not be processed twice" and "orders must be processed in the order received." Which queue type do you choose, and with what settings? Also list other measures needed on the Lambda processing side.
+
+**Q3**: Triggered by events from multiple AWS services, such as EC2 start/stop and uploads to S3, you want to run several units of processing (aggregation in Lambda, notification to staff, forwarding to a queue in another account). You want to vary "which events to react to" per receiver. Should EventBridge or SNS be at the center? Explain with reasons.
+
+### Answers and Explanations
+
+- **A1**: Build around Step Functions. The order "payment → inventory reservation" and the branch "if payment fails, do not reserve inventory" are the business flow itself. Use the Task's Retry to retry temporary failures of the payment call (e.g., `Lambda.ServiceException`) up to 3 times with exponential backoff, and Catch to decide the destination if retries still fail (a state that records the order as failed and notifies staff). Centering on SQS means managing order and branching yourself, making the flow hard to follow. SQS is better used from within Step Functions as a component to queue and hand off the "inventory reservation work" after payment.
+- **A2**: Choose a FIFO queue. Set the message group ID to the order ID (or customer ID) to guarantee order within the same group. Set the deduplication ID to the order ID (or enable content-based deduplication) to reject duplicate messages within 5 minutes. Also make the Lambda side idempotent: use a condition expression on the DynamoDB write (write only if the same order ID does not exist) so that even if processing runs twice, the result equals one run. Also check whether FIFO's throughput limit (300/second, 3,000/second with batching) is sufficient for the order volume.
+- **A3**: Build around EventBridge. With event patterns, you can finely separate per receiver "which service's which event to react to" (e.g., the aggregation Lambda only for S3 PutObject, notifications only for EC2 state changes). Archive and replay also let you resend events later and redo processing, suiting business audit and reprocessing. Centering on SNS, you could filter with topic publishing and filter policies, but routing "events from multiple services by type" is not SNS's strength — it is EventBridge's specialty. SNS is better used as a fan-out component from an EventBridge target to immediately notify multiple receivers of one event.
+
+## 5. Reflection Notes (remaining time)
+
+- Write today's 3-line summary in your own words (e.g., "Flows with steps are Step Functions / routing events is EventBridge / queueing and handing off is SQS, spreading is SNS").
+- Leave a 1-line design note for the weekend hands-on: "S3 → Step Functions (Standard) → Lambda → DynamoDB. Lambda failures are retried up to 3 times by Step Functions Retry, and Catch moves to a state that records the failure. Pass only the S3 key as the payload."
+- Cleanup: After the hands-on, delete the resources you created and check with Cost Explorer (see the budget alert sheet).
+
+## Related
+
+- Weekly plan: `week3-kickoff.md` (Wed 11/25 is Step Functions, EventBridge, SQS/SNS; Thu 11/26 is Aurora/RDS; Fri 11/27 is DynamoDB and S3)
+- Day 1 sheet: `week3-day1-lambda-serverless.md` (Lambda's 15-minute limit, synchronous/asynchronous/stream retries and idempotency)
+- Day 2 sheet: `week3-day2-ecs-eks-fargate.md` (long-running/always-on goes to ECS/Fargate, difference between task execution role and task role)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before hands-on, cleanup checklist)
+- Passing score: 720/1000 (recheck in the official guide at booking). Exam fee 300 USD; SAA 50% voucher expiry not yet reported. Diagnostic test scores by domain also not yet reported, so proceeding in the default order.
+
+</div>
+
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第2週 Day 1（月 11/16）学習シート：AWS Organizations と SCP
 
 所要：60分（読む20分＋問題20分＋振り返り20分）。分野②（セキュリティ/コンプライアンス/ガバナンス）／週末ハンズオンの土台。
@@ -74,3 +84,88 @@
 ## 関連
 - 週次プラン：`week2-kickoff.md`
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 2 Day 1 (Mon 11/16) Study Sheet: AWS Organizations and SCPs
+
+Time required: 60 minutes (20 minutes reading + 20 minutes questions + 20 minutes review). Domain 2 (Security / Compliance / Governance) / Foundation for the weekend hands-on.
+
+## 1. The Structure of Organizations (Cover It in 10 Minutes)
+
+- **Organization**: Has one management account (formerly the master account) and groups member accounts together. SCPs are evaluated in a tree: "management account root policy → root → OU (can be nested) → account."
+- **OU**: A group of accounts. An SCP can be attached to an OU and is inherited by child OUs and all of their accounts. The design principle is "governance unit = OU." For example, divide them by the units where you want to vary the strength of controls, such as `Prod / Dev / Sandbox / Security`.
+- **Access**: The standard approach for C03 is to manage access centrally from the management account with AWS Single Sign-On (IAM Identity Center). Avoid directly using root in member accounts.
+
+## 2. SCP Evaluation Logic (This Is the Crux of the Exam)
+
+1. **An SCP is not a "permission" but a "ceiling (guardrail)."** Even if an SCP allows something, it cannot be used unless an IAM policy also allows it. Conversely, if an SCP denies it, it cannot be used even if IAM allows it.
+2. **Explicit Deny takes top priority.** If even one Deny matches in an SCP at any level, the request is denied immediately. An Allow only goes through when it is present at every level (logical AND).
+3. **The default FullAWSAccess**: `FullAWSAccess` (allow all) is attached to the root from the start. Removing it makes everything impossible, so in practice the basic pattern is to "leave FullAWSAccess in place and add Deny policies."
+4. **SCPs do not apply to the management account.** SCPs apply only to member accounts. A frequent trap on the exam.
+5. **Service-linked roles (SLRs) and some exceptions**: SCPs do not restrict operations by SLRs. Check the list of exceptions in the AWS documentation (for example, cases where certain services bypass SCPs).
+6. **Condition keys**: `aws:RequestedRegion` for region restrictions, `aws:PrincipalTag` / `aws:ResourceTag` / `aws:TagKeys` for tag conditions, and `s3:x-amz-server-side-encryption` for the encryption header.
+
+## 3. Differences from IAM Policies (Comparison Table)
+
+| Aspect | SCP | IAM Policy |
+|---|---|---|
+| Scope | The entire account (member) | Users / roles / groups |
+| Effect | Restriction only (cannot grant permission) | Both allow and deny |
+| Root user | Has no effect on the management account root | Applies |
+| Typical use | Organization-wide prohibitions (locking down regions, enforcing encryption) | Granting permissions per workload |
+
+## 4. Policy Pattern (Validate in the Console Before Using)
+
+A pattern that denies creating an S3 bucket without encryption (used in the weekend hands-on):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyUnencryptedBucketCreation",
+      "Effect": "Deny",
+      "Action": "s3:CreateBucket",
+      "Resource": "arn:aws:s3:::*",
+      "Condition": {
+        "StringNotEquals": {
+          "s3:x-amz-server-side-encryption": ["AES256", "aws:kms"]
+        },
+        "Null": { "s3:x-amz-server-side-encryption": "true" }
+      }
+    }
+  ]
+}
+```
+
+How to read it: Deny when the encryption header is "absent (Null)" or "neither AES256 nor aws:kms." Patterns for tags and regions can be written with the same structure (`StringNotEquals` on `aws:RequestedRegion`). *Validate the policy syntax in the Organizations console before attaching it.
+
+## 5. Mini Questions (20 Minutes, Answers Below)
+
+**Q1**: You attached an SCP to the development OU that says "resource creation is prohibited outside ap-northeast-1." Even if an administrator of a development account attaches AdministratorAccess in IAM, they cannot launch EC2 in us-east-1. Why?
+
+**Q2**: Why can the root user of the management account bypass SCP restrictions? Is the same true for the root user of a member account?
+
+**Q3**: You attached two SCPs to an OU (Policy A: allows S3, Policy B: Deny for a specific bucket). What happens to PutObject to that bucket? Give the reason as well.
+
+### Answers and Explanations
+
+- **A1**: Because an SCP is a ceiling that overrides IAM permissions. If the SCP is a Deny (or lacks an allow), an IAM Allow is ineffective. The standard way to implement a region restriction is with StringNotEquals on `aws:RequestedRegion`.
+- **A2**: Because SCPs apply only to member accounts and have no effect at all on the management account (and its root). The root of a member account is subject to SCP restrictions (although avoiding use of root itself is a best practice).
+- **A3**: It is denied. Multiple SCPs are evaluated with a logical AND, and if even one Deny matches, the explicit deny wins with top priority. The Allow in Policy A only takes effect for operations that satisfy the other conditions.
+
+## 6. Review Notes (Remaining 20 Minutes)
+
+- Write today's three-line summary in your own words (for example: "SCPs don't grant permission, they only deny / the management account is out of scope / Deny takes top priority").
+- Decide on one item to verify in the weekend hands-on: "Attach the encryption Deny above to a test OU and confirm that CreateBucket without encryption is denied."
+
+## Related
+- Weekly plan: `week2-kickoff.md`
+- Passing score: 720/1000 (reconfirm in the official guide when booking). Exam fee 300 USD; the expiry of the SAA 50% voucher has not been reported.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

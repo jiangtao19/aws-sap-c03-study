@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第4週 Day 5（金 12/4）学習シート：コンプライアンスとガバナンスの総仕上げ（Control Tower／Audit Manager／Artifact／マルチアカウント戦略）
 
 所要：60分（復習5分＋Control Tower 15分＋Audit Manager 10分＋Artifact 10分＋マルチアカウント戦略と分野②の総整理 5分＋問題15分）。分野②（セキュリティ／コンプライアンス／ガバナンス）。第4週の最終日で、Day 1〜4 の「誰が使えるか」「鍵をどう守るか」「外からの攻撃をどう防ぐか」「防げなかったものをどう見つけて記録するか」に続く「組織として、どう統治するか」の回。分野②の総仕上げであると同時に、週末（12/5〜6）のハンズオンの準備（検証項目メモ）でもある。
@@ -87,3 +97,101 @@
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
 - 料金の出典：AWS Audit Manager 料金ページ（https://aws.amazon.com/audit-manager/pricing/、2026-11-30 確認。リソースアセスメント 1,000 件あたり 1.25 USD、無料枠は初回 2か月間・月 35,000 件まで）。Control Tower は追加料金なし（AWS 公式 FAQ、基盤サービスの利用分は別途課金）。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 4 Day 5 (Fri 12/4) Study Sheet: Wrapping Up Compliance and Governance (Control Tower / Audit Manager / Artifact / Multi-Account Strategy)
+
+Time required: 60 minutes (review 5 min + Control Tower 15 min + Audit Manager 10 min + Artifact 10 min + multi-account strategy and Domain 2 wrap-up 5 min + questions 15 min). Domain 2 (Security / Compliance / Governance). This is the final day of Week 4, and following Day 1–4 — "who can use it," "how to protect the keys," "how to defend against external attacks," and "how to find and record what could not be prevented" — this session covers "how to govern as an organization." It is both the wrap-up of Domain 2 and preparation for the weekend (12/5–6) hands-on (verification checklist notes).
+
+## 0. Review: Connecting with Day 1–4 (5 min)
+
+- In one phrase, this week's flow is **"permit → encrypt → defend → detect/record → govern."** Day 1 IAM was "who can use it," Day 2 KMS was "how to protect keys and data," Day 3 WAF / Shield / Firewall Manager was "how to defend against external attacks," and Day 4 CloudTrail / Config / GuardDuty was "how to find and record what could not be prevented." Today is about the mechanisms that run all of that **organization-wide, automatically, and continuously**.
+- Today's keywords are "Control Tower (the foundation of governance)," "Audit Manager (collecting audit evidence)," "Artifact (compliance proof on the AWS side)," and "multi-account strategy (OU design and delegated administration)." A mnemonic: "**Tower is the foundation, Audit Manager is the evidence, Artifact is the certificate, Organizations is the container**."
+- You should now be able to answer all three weekend checkpoint questions. Question 1 (reading a KMS-encrypted S3 bucket from Lambda in another account) is Day 2, Question 2 (DDoS and SQL injection countermeasures for a public web app) is Day 3, and Question 3 (preventing an unencrypted RDS incident) is Day 4. Today's Q1–Q3 revisit the same three layers (prevent, detect, record) from the perspective of "organizational governance."
+
+## 1. Control Tower: The Foundation for Governing Multiple Accounts (15 min)
+
+**Control Tower is a managed service for governing multiple AWS accounts.** It sits on top of Organizations and automatically builds a "landing zone" aligned with best practices. Instead of manually creating accounts, attaching SCPs, enabling CloudTrail, and so on, Control Tower sets up the foundation all at once.
+
+- The **landing zone** is the foundation of a governed multi-account environment. When you create one, a **home Region** (the central Region of the landing zone) is decided. The home Region **cannot be changed later**, so on the exam, a question asking to "change the home Region" has "rebuild it" as the answer. In the landing zone, two dedicated accounts are created under the **Security OU**: the **log archive account** (collects CloudTrail logs and Config records from all accounts) and the **audit account** (collects Security Hub and GuardDuty findings, for the audit team). "Collect logs in a dedicated account" is the same idea as Day 4's organization trail, institutionalized here at the organizational level.
+- **Account Factory** is the mechanism for creating accounts from templates. Because accounts are created from an approved template (the baseline: which OU to place the account in, which controls to attach), it prevents "settings varying every time an account is created." Customization is also possible; you can add your own resources and settings to the template.
+- **Controls** (formerly called guardrails) are governance rules applied per OU. There are three types: **preventive controls** (stop prohibited operations, e.g., prohibiting disabling CloudTrail), **detective controls** (find violations, implemented with Config rules and the like), and **proactive controls** (use CloudFormation Hooks to stop non-compliant resources before deployment). There are **750 or more** managed controls, covering security, cost, durability, and operations. The exam asks "which type of control is it?" If it is "don't let it be created," it is preventive or proactive; if it is "find it," it is detective. The difference between proactive and preventive is that **proactive stops it "before deployment" with a CloudFormation hook**, whereas **preventive stops "the operation itself" with an SCP or similar**.
+- **Drift detection** is also Control Tower's job. It detects whether the landing zone configuration has been changed manually afterwards. If someone removes the SCP from the audit account, it is reported as drift.
+- For pricing, **Control Tower itself has no additional charge**. What is billed is usage of the underlying services Control Tower enables (Service Catalog, CloudTrail, Config rules, etc.). The pitfall is that **Config costs increase**. Because detective controls are implemented with Config rules, the more controls you enable, the more Config recordings and evaluations there are (Day 4 Config pricing: configuration item USD 0.003 each, rule evaluation from USD 0.001 each). Don't think "Control Tower is free, so no worries"; organize it as "the underlying services are billed separately."
+- How to distinguish on the exam: "I want to govern multiple accounts automatically, aligned with best practices" or "I want to templatize account creation" → Control Tower. "I want to cap maximum permissions organization-wide" → SCP (Week 2). "I want a list of configuration pass/fail results" → Config (Day 4). Control Tower is on the "using" side of SCPs and Config; it does not replace them.
+
+## 2. Audit Manager: Automatically Collecting Audit Evidence (10 min)
+
+**Audit Manager is a service that automatically collects the evidence needed for an audit.** When an auditor says, "Please provide evidence that the PCI DSS controls are being followed," instead of manually collecting screenshots, Audit Manager continuously collects evidence and maps it to the framework's controls.
+
+- An **assessment** is the unit of work. When you select a **framework** (prebuilt ones such as PCI DSS, SOC 2, HIPAA, and ISO 27001, or a custom one) and create an assessment, Audit Manager runs a **resource assessment** for each target resource. One assessment produces one piece of evidence.
+- There are three types of evidence. **Configuration snapshots** (from Config and the like, obtaining resource configurations daily, weekly, or monthly; e.g., an S3 bucket's encryption policy), **user activity** (from CloudTrail, obtaining the history of configuration-change operations; e.g., route table updates), and **compliance check results** (from Security Hub and Config, obtaining control pass/fail results; e.g., PCI DSS Security Hub checks). Day 4's three services connect here as "sources of evidence."
+- If you set up a **delegated administrator**, assessments across multiple accounts can be aggregated in the audit team's account. **Auditors are given read-only access** to view the evidence. **Manual evidence** (such as external documents) can also be uploaded. The assessment report is generated in an S3 bucket and contains a summary document and an evidence folder.
+- Pricing is **USD 1.25 per 1,000 resource assessments**. It is pay-as-you-go, with no minimum fee or upfront payment. There is a **free tier**: first-time customers get **up to 35,000 per month free for 2 months**. However, **S3 charges** for storing reports are separate, and charges for Config and Security Hub enabled for evidence collection are also separate. Because the number of evidence items grows as "number of resources × number of controls × frequency," narrowing the target resources and framework is the key to cost management (official pricing example: a PCI DSS assessment with 20 accounts, 100 EC2 instances, and 60 S3 buckets comes to 504,000 per month − 35,000 free tier → about USD 586).
+- How to distinguish on the exam: "I want to automatically collect audit evidence and map it to framework controls" → Audit Manager. "I want AWS's own compliance reports" → Artifact (next section). "I want a list of configuration pass/fail results" → Config. Audit Manager collects "evidence about your own environment"; it is not a service that issues certificates on the AWS side.
+
+## 3. Artifact: Compliance Proof on the AWS Side (10 min)
+
+**Artifact is a service for obtaining reports and agreements concerning AWS's own compliance.** When an auditor says, "Please show me AWS's SOC 2 report," you get it from here. It pairs with Audit Manager, and distinguishing these two comes up frequently on the exam.
+
+- **Reports** are AWS's compliance reports. Third-party audit reports such as SOC 2, PCI DSS, and ISO 27001, as well as documents concerning AWS security and compliance, are stored there. This is what you hand to the auditor. **Agreements** are contract documents with AWS. NDAs (non-disclosure agreements), BAAs (HIPAA business associate addenda), and the like can be managed here. When a new agreement is issued, you receive a **notification**.
+- **There is no additional charge for using Artifact itself.** Viewing reports and managing agreements is free.
+- Remember the distinction from Audit Manager like this: **Artifact is "proof on the AWS side"** (reports AWS obtained by being audited), and **Audit Manager is "evidence on your side"** (evidence collected from your own AWS usage). If the auditor asks, "Is AWS's infrastructure OK?" it's Artifact; if they ask, "Is your configuration OK?" it's Audit Manager. Don't mix them up.
+- How to distinguish on the exam: "I want to give the auditor AWS's SOC report" or "I want to check the BAA with AWS" → Artifact. "I want to automatically collect PCI DSS evidence for my own environment" → Audit Manager. "Are there vulnerabilities?" → Inspector (Day 4). "Where is the sensitive data?" → Macie (Day 4).
+
+## 4. Multi-Account Strategy and Domain 2 Wrap-Up (5 min)
+
+- **OU design** determines the shape of the organization. The standard pattern is a **Security OU** (log archive, audit), a **Sandbox OU** (for development and experimentation, with looser governance), a **Workloads OU** (for production, with stricter governance), and an **Infrastructure OU** (for shared services). SCPs and Control Tower controls are varied per OU. "Strict for production, loose for experimentation" is possible precisely because they are separated by OU.
+- The **delegated administrator pattern** appeared all over Domain 2. Config has aggregators, Security Hub has aggregation, Audit Manager aggregates assessments, and GuardDuty can also be aggregated with a delegated administrator. The common thread is "**management is centralized, enforcement is in each account**." The audit team views everything in one place, and each account protects its own resources.
+- Organize the **three layers of prevent, detect, and record** as the overall picture of Domain 2.
+
+| Layer | Role | Main mechanisms |
+|---|---|---|
+| Prevent | Don't let it happen | SCPs, Control Tower preventive/proactive controls, IAM policies (Day 1), KMS key policies (Day 2) |
+| Detect | Find it | Config rules, GuardDuty, Security Hub, Inspector, Macie, Control Tower detective controls |
+| Record | Investigate afterwards | CloudTrail (organization trail), Config timeline, Audit Manager evidence |
+| Govern | Run it as an organization | Organizations, Control Tower, Artifact |
+
+- **Weekend hands-on preparation**: note down the verification items. (1) Create an S3 bucket encrypted with a KMS CMK. (2) Verify that only a least-privilege IAM role can read and write (isolate in the order key policy → IAM policy → bucket policy; Day 2). (3) Have a Config rule detect an "unencrypted bucket" (Day 4). (4) Confirm that CloudTrail lets you trace who did what (Day 4). (5) When finished, delete the resources you created and check in Cost Explorer. Before starting, confirm that the budget alert is enabled (`week1-hands-on-budget-setup.md`).
+
+## 5. Mini Questions (15 min, answers below)
+
+**Q1**: There are 30 accounts, and the auditor is continuously requesting PCI DSS evidence. Using Audit Manager, you want the audit team to be able to view evidence in one place. How would you design this? Explain including the sources of evidence (Config / Security Hub / CloudTrail) and how to show it to the auditor.
+
+**Q2**: When creating a new account, you always want to attach the baseline "CloudTrail enabled, GuardDuty enabled, Config enabled, S3 public access prohibited." Explain in which situations you would use each of Control Tower's Account Factory and controls, SCPs, and Config proactive mode.
+
+**Q3**: An external auditor has requested two things: "AWS's SOC 2 report" and "evidence that your S3 buckets are encrypted." Where do you get each from? Explain the difference between Artifact and Audit Manager.
+
+### Answers and Explanations
+
+- **A1**: (1) Make the audit team's account the **Audit Manager delegated administrator** and create an assessment with the prebuilt PCI DSS framework. (2) Evidence is automatically collected from three sources: **configuration snapshots** from Config and the like (e.g., an S3 bucket's encryption policy), **user activity** from CloudTrail (e.g., the history of configuration-change operations), and **compliance check results** from Security Hub and Config (e.g., PCI DSS check results). (3) Give the auditor **read-only** access and show them the assessment report (the summary document and evidence folder generated in S3). If there is manual evidence, upload it. Pricing is USD 1.25 per 1,000 resource assessments, and first-time customers get up to 35,000 per month free for 2 months. If you don't narrow the target resources and framework, the count balloons.
+- **A2**: The division of roles is as follows. (1) **Account Factory**: creates accounts from a template. By making the baseline (which OU to place the account in, which controls to attach) part of the template, it prevents "settings varying every time an account is created." (2) **Control Tower controls**: applied per OU. A preventive control "prohibits disabling CloudTrail," and a detective control finds "accounts where GuardDuty is disabled." (3) **SCPs**: cap maximum permissions organization-wide. For example, "prohibit operations that allow S3 public access" can also be written as an SCP. (4) **Config proactive mode**: evaluates before a resource is created and stops creation of violating resources. For example, "don't let an unencrypted S3 bucket be created." Account Factory is "the mold at creation time," controls and SCPs are "the organizational constraints," and proactive mode is "the inspection before creation."
+- **A3**: (1) **AWS's SOC 2 report comes from Artifact.** Artifact is the repository for AWS's own compliance reports (SOC 2, PCI DSS, ISO 27001, etc.), and using it is free. (2) **Evidence that your own S3 buckets are encrypted comes from Audit Manager.** Audit Manager is a service that collects evidence from your own AWS usage, and Config configuration snapshots (an S3 bucket's encryption policy) and Security Hub check results serve as evidence. (3) The distinction is "**Artifact is proof on the AWS side, Audit Manager is evidence on your side**." If the auditor asks, "Is AWS's infrastructure OK?" it's Artifact; if they ask, "Is your configuration OK?" it's Audit Manager.
+
+## 6. Reflection Notes (remaining time)
+
+- Write today's three-line summary in your own words (e.g., "Tower is the foundation, Audit Manager is the evidence, Artifact is the certificate / run the three layers of prevent, detect, and record as an organization / management is centralized, enforcement is in each account").
+- Check whether you can state the overall picture of Domain 2 in the Day 1–5 flow: "permit (IAM) → encrypt (KMS) → defend (WAF / Shield) → detect/record (CloudTrail / Config / GuardDuty) → govern (Control Tower / Audit Manager / Artifact)."
+- Check whether you can answer the three weekend checkpoint questions with what you have learned up to today. Question 1 is Day 2's A1, Question 2 is Day 3's A1, and Question 3 is Day 4's A1. If you can answer all three, your organization of Domain 2's "prevent, detect, record" is in place.
+- Keep the weekend hands-on (12/5–6) verification checklist notes (Section 4) at hand. Before starting, confirm that the budget alert is enabled (`week1-hands-on-budget-setup.md`), and when finished, delete the resources you created and check in Cost Explorer. Note the time required and any points where you got stuck.
+- Next week (12/7–13) is the final week of the input phase for Domains 1 and 2. Based on progress in Weeks 2–4 and the checkpoint results, decide which domains to reinforce and move into the wrap-up. After that, from Week 6 (12/14–), the plan is to move on to Domains 5, 4, and 3 plus generative AI (Bedrock).
+
+## Related
+
+- Weekly plan: `week4-kickoff.md` (Fri 12/4 is the compliance and governance wrap-up; the weekend is a hands-on with KMS-encrypted S3 + least-privilege IAM role + Config detection)
+- Day 1 sheet: `week4-day1-iam-deep-dive.md` (IAM evaluation logic, federation, ABAC; the "permissions are an intersection" idea)
+- Day 2 sheet: `week4-day2-encryption-kms.md` (KMS key policies, grants, envelope encryption, post-quantum cryptography)
+- Day 3 sheet: `week4-day3-network-security.md` (WAF / Shield / Firewall Manager / VPC endpoints; the answer to checkpoint Question 2)
+- Day 4 sheet: `week4-day4-detection-audit.md` (CloudTrail / Config / GuardDuty / Security Hub / Inspector / Macie; the answer to checkpoint Question 3)
+- Week 2: `week2-kickoff.md` (Organizations / SCP fundamentals; the prevent layer)
+- Weekend hands-on runbook: `week3-weekend-hands-on-runbook.md` (reference for how to proceed with this weekend's 12/5–6 hands-on; budget alert check before starting and deletion checklist after finishing)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before the hands-on, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide when booking). Exam fee USD 300; the SAA 50% voucher expiry has not been reported. Diagnostic test scores by domain have also not been reported, so we are proceeding in the default order.
+- Pricing sources: AWS Audit Manager pricing page (https://aws.amazon.com/audit-manager/pricing/, checked 2026-11-30; USD 1.25 per 1,000 resource assessments, free tier up to 35,000 per month for the first 2 months). Control Tower has no additional charge (AWS official FAQ; underlying service usage is billed separately).
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第1週：現在地診断ミニ問題（10問）
 
 作成日：2026-11-09（月）／第1週 11/9〜15のスタート用
@@ -115,3 +125,129 @@ Bedrockを使ったサービスの応答品質を継続的に評価し、悪化�
 ## 出典・注意
 - 分野・配分・試験形式は2026-10-27公開のSAP-C03公式試験ガイドに基づく（二次情報による要約で確認。合格スコア720点については誤記の可能性を指摘する声もあり、予約時に公式ガイドで最終確認すること）。
 - 本ファイルの問題は公式問題ではなく、ガイドの出題範囲に沿って作成した練習問題です。
+
+</div>
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 1: Baseline Diagnostic Mini-Quiz (10 Questions)
+
+Created: 2026-11-09 (Mon) / For the start of Week 1, 11/9-15
+Format: Scenario questions modeled on the C03 format (single choice). These are not official questions; they are practice questions aligned with the five domains and weightings in the official exam guide.
+Domain weightings: ① Architecture design and implementation 25% / ② Security, compliance, and governance 25% / ③ Cost optimization 15% / ④ Resilience, migration, and business continuity 15% / ⑤ Operational excellence and automation 20%
+Exam format (from the official guide): 75 questions (65 scored), 180 minutes, exam fee 300 USD, available in Japanese
+Correction on the passing score: I previously said "750 points," but the SAP-C03 official guide published on 2026-10-27 states **720 points (scaled from 100 to 1,000)** (SAP-C02 was 750 points). Some secondary sources note that "the possibility of a typo in the guide cannot be ruled out," so please confirm against the official guide when you book.
+
+## How to Use This
+- The answers and explanations are at the very bottom. Answer all 10 questions first, then look at them.
+- Your accuracy by domain (① Q1-2, ② Q3-4, ③ Q5-6, ④ Q7-8, ⑤ Q9-10) shows where to focus during the input phase.
+- If you share your results, I will prepare explanations and hands-on exercises starting with your weakest domains.
+
+---
+
+## Q1 — Domain ① Multi-Tenant SaaS Isolation
+A SaaS company provides services to hundreds of tenants from a single application. Strict data isolation per tenant is required, and the company wants to keep operational overhead low as the number of tenants grows. Which design is most appropriate?
+- A. A silo model that provides a dedicated VPC and database for each tenant, completely isolating all tenants
+- B. A pool model that uses a shared application and database, isolating tenants with Amazon Cognito tenant context and row-level security
+- C. Put all tenant data in a single S3 bucket and isolate it using only the bucket policy
+- D. Separate AWS accounts per tenant and deploy the application manually to each account
+
+## Q2 — Domain ① Serverless Data Processing Pipeline
+Tens of thousands of events per second arrive from IoT devices. The requirements are to aggregate them in real time and also analyze them later with SQL. Which configuration is most appropriate while minimizing operational overhead?
+- A. Place an always-on consumer on EC2 and write the aggregation results to RDS
+- B. Ingest with Amazon Kinesis Data Streams, process with AWS Lambda, and prepare the data so it can be analyzed with AWS Glue and Amazon Athena
+- C. Put the events directly in Amazon S3 and aggregate them with a nightly batch job on EC2
+- D. Send them via Amazon MQ to an on-premises analytics platform
+
+## Q3 — Domain ② Multi-Account Governance
+You manage dozens of accounts with AWS Organizations. You want to prohibit the creation of unencrypted S3 buckets across the entire organization in development accounts, and make it so the prohibited operation cannot be performed in the first place. Which method is most appropriate?
+- A. Send an advisory email to the IAM users in each account
+- B. Detect violations with AWS Config rules and delete them manually afterward
+- C. Apply a Service Control Policy (SCP) to the organization root to deny creating S3 buckets without encryption
+- D. Record operations with AWS CloudTrail and audit them monthly
+
+## Q4 — Domain ② Responsible Use of Generative AI
+You are building a customer-support AI agent with Amazon Bedrock. You want to block inappropriate output and insert human approval before expensive processing or external integrations are executed. Which combination is most appropriate?
+- A. Filter input and output with Bedrock Guardrails and incorporate a human approval step with AWS Step Functions
+- B. Only write "Please do not give inappropriate answers" in the prompt
+- C. Execute the agent's output as-is and only leave logs in CloudWatch
+- D. Only fine-tune the model and not use guardrails
+
+## Q5 — Domain ③ Bedrock Cost Optimization
+A summarization service using Bedrock processes large volumes of standardized documents every month. Latency requirements are relaxed, and you want to minimize cost. Which method is most appropriate?
+- A. Keep everything on on-demand inference and continue using the largest model
+- B. Use Batch Inference for large-scale standardized processing, combine it with Prompt Caching for repeatedly used prompts, and choose the smallest model that meets the requirements
+- C. Always reserve Provisioned Throughput at the maximum level
+- D. Fine-tune the model every time before using it
+
+## Q6 — Domain ③ Storage and Data Transfer Costs
+You store analytics data in S3 for the long term. Access frequency is low, but retrieval latency is acceptable. Including data transfer fees, which option is most appropriate for reducing costs?
+- A. Keep everything in S3 Standard
+- B. Use a lifecycle policy to transition data to low-cost classes such as S3 Glacier Deep Archive and avoid cross-Region transfers
+- C. Move the data to EBS volumes on EC2
+- D. Copy all the data to another Region every day
+
+## Q7 — Domain ④ Migration Strategy
+You are migrating an on-premises three-tier web application to AWS. You want to minimize downtime and run on-premises and AWS in parallel for a period after the migration. Which approach is most appropriate?
+- A. Stop the servers, copy all the data at once, and switch over (big-bang migration)
+- B. Replicate the servers with AWS Application Migration Service, verify test launches, and then cut over in stages
+- C. Upload only the data manually to S3 without rewriting the application
+- D. Do not migrate; keep it on-premises and only put CloudFront in front
+
+## Q8 — Domain ④ Multi-Region Business Continuity
+A payment system must recover within an RTO of 1 hour and an RPO of 15 minutes even in the event of a Region failure. Which configuration is most appropriate?
+- A. Use only a multi-AZ configuration in a single Region
+- B. Combine Amazon Aurora Global Database with Route 53 failover and regular backups with AWS Backup, and evaluate RTO/RPO with AWS Resilience Hub
+- C. Manually copy snapshots to another Region every day
+- D. Build the environment in a new Region after a failure occurs
+
+## Q9 — Domain ⑤ Multi-Account Deployment Pipeline
+You want to safely deploy the same application to multiple accounts for production, staging, and development. You also want to scan container images for vulnerabilities and sign them before deployment. Which configuration is most appropriate?
+- A. Deploy manually in each account
+- B. Build a cross-account AWS CodePipeline and incorporate Amazon ECR image scanning, inspection with Amazon Inspector, and signing into the pipeline
+- C. Do not inspect images and promote the latest tag directly to production
+- D. Deploy to only one account and copy it to the others
+
+## Q10 — Domain ⑤ AI Output Quality Monitoring and Operations
+You want to continuously evaluate the response quality of a service using Bedrock and raise an alert if it deteriorates. Which method is most appropriate?
+- A. Occasionally read the responses manually to check them
+- B. Regularly evaluate response quality with Amazon Bedrock Evaluations and set up metrics and alarms with Amazon CloudWatch
+- C. Pin the model version and do no evaluation at all
+- D. Only look at error logs and guess at quality
+
+---
+
+## Answers and Explanations
+
+- **Q1: B** — The pool model with Cognito tenant context and row-level security is the standard multi-tenant isolation pattern added in C03. Option A's complete silo provides strong isolation but has high operational costs and is unsuitable for hundreds of tenants.
+- **Q2: B** — Kinesis Data Streams + Lambda + Glue/Athena is a quintessential C03 configuration that combines real-time processing and SQL analysis in a serverless way. Option A has the high operational overhead of an always-on EC2 instance, and option C does not meet the real-time requirement.
+- **Q3: C** — An SCP is preventive governance that prohibits the operation itself at the organization level. Option B's Config only detects, and option D's CloudTrail only records; neither can prevent execution.
+- **Q4: A** — Filtering with Bedrock Guardrails combined with human approval (human-in-the-loop) in Step Functions is the C03 combination for responsible AI controls.
+- **Q5: B** — The combination of Batch Inference (for large-scale processing with relaxed latency), Prompt Caching, and model selection minimizes cost. Option C's Provisioned Throughput is for steady traffic and is excessive here.
+- **Q6: B** — For long-term storage with infrequent access, lifecycle transition to a low-cost storage class is the basic approach, and reducing cross-Region transfers is also a key point of cost optimization.
+- **Q7: B** — Replication with Application Migration Service, launch testing, and staged cutover fit the requirements of minimal downtime and parallel operation.
+- **Q8: B** — This combines low-RPO replication with Aurora Global Database, Route 53 failover, and RTO/RPO evaluation with Resilience Hub. Option A's single Region cannot handle a Region failure.
+- **Q9: B** — A DevSecOps pipeline that incorporates ECR scanning/Inspector and signing into a cross-account CodePipeline is a key point of C03 Domain ⑤.
+- **Q10: B** — This combines continuous quality evaluation with Bedrock Evaluations and monitoring/alerting with CloudWatch. Option A's manual checks lack continuity.
+
+## For Review by Domain
+- ① Q1, Q2: ___ /2
+- ② Q3, Q4: ___ /2
+- ③ Q5, Q6: ___ /2
+- ④ Q7, Q8: ___ /2
+- ⑤ Q9, Q10: ___ /2
+- Total: ___ /10
+
+## Checklist for the Rest of Week 1
+- [ ] Read the official SAP-C03 exam guide carefully (confirm domains and weightings)
+- [ ] Check the 50% discount voucher: sign in to your AWS Certification account → "Benefits" → check whether a voucher exists and its expiration date. If it remains, the SAP exam fee of 300 USD becomes 150 USD (half price). It is single-use and cannot be combined with other discounts. If you tell me the expiration date, I will reflect it in your exam plan.
+- [ ] Prepare an AWS account for hands-on practice and set up budget alerts with AWS Budgets
+- [ ] Based on the diagnostic results, decide the input order from Week 2 onward
+
+## Sources and Notes
+- The domains, weightings, and exam format are based on the SAP-C03 official exam guide published on 2026-10-27 (confirmed via summaries from secondary sources. Some voices point out the possibility of a typo regarding the 720-point passing score, so confirm against the official guide when booking).
+- The questions in this file are not official questions; they are practice questions created in line with the scope of the guide.
+
+</div>
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>

@@ -1,3 +1,13 @@
+<style>
+.lang-toggle{margin:0 0 1em 0}
+.lang-toggle button{padding:.3em .9em;margin-right:.4em;border:1px solid #888;border-radius:4px;background:transparent;cursor:pointer;font-size:.9em}
+.lang-toggle button.active{background:#0366d6;color:#fff;border-color:#0366d6}
+.lang-en{display:none}
+</style>
+<div class="lang-toggle"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="both">JP + EN</button></div>
+
+<div class="lang-ja" markdown="1">
+
 # SAP-C03 第3週 Day 5（金 11/27）学習シート：DynamoDBとS3の設計
 
 所要：60分（復習10分＋概念・実行モデル25分＋使い分け10分＋問題15分）。分野①（アーキテクチャ設計と実装）と分野③（コスト最適化）の交わり。第3週の平日最終日で、週末（11/28〜29）のサーバーレスパイプライン・ハンズオン（S3 → Lambda → DynamoDB を Step Functions でつなぐ）の直前準備にもなる。今日の内容が、そのままハンズオンの設計判断になる。
@@ -91,3 +101,107 @@ S3は、オブジェクト（ファイル＋メタデータ）をバケットに
 - 週末ハンズオン・ランブック：`week3-weekend-hands-on-runbook.md`（S3 → Step Functions → Lambda → DynamoDB の検証手順と片付けチェックリスト）
 - 予算アラート：`week1-hands-on-budget-setup.md`（ハンズオン前のガードレール、片付けチェックリスト）
 - 合格ライン：720/1000（予約時に公式ガイドで再確認）。受験料 300 USD、SAA 50% バウチャー期限は未報告。診断テストの分野別スコアも未報告のため、既定順で進めている。
+
+</div>
+
+<div class="lang-en" markdown="1">
+
+# SAP-C03 Week 3 Day 5 (Fri 11/27) Study Sheet: Designing DynamoDB and S3
+
+Time: 60 minutes (review 10 min + concepts/execution model 25 min + choosing between services 10 min + questions 15 min). This sits at the intersection of Domain 1 (architecture design and implementation) and Domain 3 (cost optimization). It is the last weekday of Week 3, and also immediate preparation for the weekend (11/28–29) serverless pipeline hands-on (connecting S3 → Lambda → DynamoDB with Step Functions). Today's content will become the design decisions for that hands-on as-is.
+
+## 0. Review: Connecting to Days 1–4 (10 min)
+
+- Day 1 key points: Lambda runs for a maximum of 15 minutes and is event-driven. For a Lambda function inside a VPC to reach DynamoDB/S3, it needs either a NAT or a VPC endpoint (gateway type: for S3/DynamoDB). Using a VPC endpoint lets you reach S3/DynamoDB without going through the internet.
+- Day 3 key points: Assume the same event may be delivered twice, and write the receiver to be idempotent. In DynamoDB, conditional writes (write only if the same key does not exist) are the star player for idempotency.
+- Day 4 key points: If you need complex conditional searches or transactions, use Aurora/RDS. Today we make concrete the contrast: DynamoDB when you fetch items one at a time by key and the read scale is unpredictable.
+- Today's keywords are "key design (partition key)," "access patterns," and "storage classes." On the exam, "where to put it" and "how to retrieve it" are asked as a set.
+
+## 1. DynamoDB: A Managed Key-Value NoSQL Database (15 min)
+
+DynamoDB is a serverless NoSQL database that excels at access patterns that fetch items one at a time by key. Once you create a table, you can use it without pre-provisioning capacity (with on-demand), and latency on the order of single-digit milliseconds is the guideline. The schema is flexible, and attributes may differ from item to item.
+
+- **Key design is everything**: The partition key (hash key) determines which partition data goes into. Adding a sort key (range key) orders items by sort key within the same partition key. Example: In an orders table with partition key = customer ID and sort key = order date/time, "fetch a given customer's orders in date/time order" is fast. Conversely, if you concentrate the partition key on a single value, only that partition gets hot (a hot partition). A partition has a maximum of 10 GB, with guideline limits of 3,000 RCU/sec for reads and 1,000 WCU/sec for writes; exceeding them causes throttling. Choosing a key that does not skew access is the first step in DynamoDB design.
+- **Capacity modes**: On-demand is billed per request and requires no advance capacity setting. It suits workloads with large, hard-to-predict load swings. Provisioned sets RCU/WCU in advance and scales them up and down with auto scaling. It suits steady loads where you want to keep costs down. One RCU is "one strongly consistent read of 4 KB per second" (8 KB for eventually consistent), and one WCU is "one write of 1 KB per second."
+- **Indexes**: A global secondary index (GSI) lets you search with a different partition key/sort key from the base table. Up to 20. Eventually consistent only, and you can choose which attributes to project. A local secondary index (LSI) uses the same partition key with a different sort key; up to 5, and they can only be created when the table is created. There is also a limit that data with the same partition key value totals at most 10 GB. On the exam, "the difference between GSI and LSI (when they are created, keys, limits)" is often asked.
+- **Useful features**: DynamoDB Streams is a change log that retains table changes for 24 hours. Connect it to Lambda to run separate processing triggered by a write. TTL automatically deletes items after a specified time (used for cleaning up sessions and temporary data). Conditional writes are operations with conditions such as "write if the same key does not exist" or "update if the version matches," and they serve as building blocks for idempotency and optimistic locking. Transactions make reads/writes of multiple items succeed or fail together (up to 100 items).
+- **Global tables and backup**: Global tables place the same table in multiple Regions, and you can read and write from any Region (multi-active). PITR (point-in-time recovery) can restore to any point within 35 days. On-demand backup takes a full backup at any timing. DAX is an in-memory cache placed in front of DynamoDB that speeds reads to microsecond levels. Writes go through DAX to DynamoDB (write-through).
+- **How to tell on the exam**: "Fetch items one at a time by key," "millisecond latency," "unpredictable scale," "flexibly schematized data such as sessions, orders, and IoT data" → DynamoDB. "Complex joins (JOIN)," "aggregation queries," "strong transactions" → Aurora/RDS.
+
+## 2. S3: Designing Object Storage (10 min)
+
+S3 is storage that places objects (file + metadata) in buckets. Capacity is effectively unlimited; one object is up to 5 TB, and a single PUT is up to 5 GB (larger than that requires multipart upload). Uses are broad: static sites, data lakes, backups, and archives.
+
+- **Storage classes (an exam mountain)**: Choose by access frequency, retrieval time, and cost.
+
+| Storage class | Suitable scenario | Retrieval |
+|---|---|---|
+| S3 Standard | Frequently accessed data | Immediate |
+| S3 Intelligent-Tiering | Data whose access frequency is unpredictable; automatically moves between tiers | Immediate |
+| S3 Standard-IA | Infrequently accessed data (about once a month) | Immediate (retrieval fee applies) |
+| S3 One Zone-IA | Re-creatable, infrequently accessed data (single AZ only) | Immediate |
+| S3 Glacier Instant Retrieval | Archives accessed a few times a year | Milliseconds |
+| S3 Glacier Flexible Retrieval | Archives accessed a few times a year where retrieval taking minutes to hours is acceptable | Minutes to hours |
+| S3 Glacier Deep Archive | Long-term storage where retrieval taking about 12 hours is acceptable | About 12 hours |
+| S3 Express One Zone | Latency-sensitive, frequently accessed data (single AZ) | Milliseconds, high speed |
+
+  - Standard-IA and the Glacier family have cheap storage fees but in exchange have retrieval fees and minimum storage durations (30 to 180 days). Deleting after a short period ends up costing more. The standard pattern is to use lifecycle rules to automatically transition and delete, e.g., "to Standard-IA after 30 days, to Glacier after 90 days, delete after 1 year."
+- **Versioning and protection**: Enabling versioning keeps old versions of the same key. They become the restore point if you accidentally overwrite or delete. Object Lock prohibits deletion/overwrite for a set period (WORM: Write Once Read Many; used for compliance evidence preservation, etc.). Combined with lifecycle rules, you can also set deletion deadlines for old versions.
+- **Replication and public-access control**: Cross-Region Replication (CRR) automatically copies to a bucket in another Region (DR, low-latency reads). There is also replication within the same Region (SRR). Public access is controlled with Block Public Access (stopping public access at the account/bucket level) and bucket policies, IAM policies, and ACLs. On the exam, the combination of Block Public Access and SCPs appears in the context of "preventing public bucket accidents."
+- **Access and transfer**: A pre-signed URL hands access to one object, with an expiry, to a party without authentication. Transfer Acceleration speeds uploads from far away via edge locations. Multipart upload splits a large file and uploads it in parallel. S3 Select filters the contents of CSV/JSON, etc., on the S3 side before retrieval (reducing transfer volume). S3 Object Lambda transforms data at retrieval time.
+- **Encryption**: SSE-S3 (S3-managed keys), SSE-KMS (KMS-managed keys, finer auditing and key management), SSE-C (you bring your own keys). Setting the bucket's default encryption and combining it with a bucket policy that denies unencrypted Puts prevents missed encryption. This is the same idea as the SCP encryption enforcement from Day 2.
+
+## 3. Choosing Between DynamoDB / Aurora / S3 (10 min)
+
+| Aspect | DynamoDB | Aurora/RDS | S3 |
+|---|---|---|---|
+| Data shape | Key-value (items) | Rows and columns (tables, JOIN possible) | Objects (files) |
+| How you retrieve | One item at a time by key, ranges via query | Flexible search and aggregation with SQL | One object at a time by key |
+| Scale | Scales serverlessly | Scales with instances/replicas | Effectively unlimited |
+| Transactions | Limited (up to 100 items) | Strong (ACID) | None (per object) |
+| Suitable scenarios | Sessions, orders, IoT, fast per-key access | Complex search, aggregation, transactions | Static files, data lakes, backups, archives |
+
+- **How to tell on the exam**: "Fetch by key, milliseconds, unpredictable scale" → DynamoDB. "Aggregate/JOIN/transact with SQL" → Aurora/RDS. "Store the file itself, static delivery, long-term storage" → S3. "Store large files while keeping costs down according to access frequency" → S3 + lifecycle.
+- **Standard combination**: Put the source data in S3, process it with Lambda, and write the results to DynamoDB. The weekend hands-on is exactly this shape. S3 is the "storage place," Lambda is the "processing," DynamoDB is the "results storage place," and Step Functions handles the "flow."
+- **How to view cost**: DynamoDB is billed only for what you use with on-demand, or for the capacity you set with provisioned. S3 is billed by storage volume, number of requests, and retrieval volume. Choosing a storage class that does not match the access frequency loses money through retrieval fees and minimum storage durations. From the Domain 3 (cost optimization) viewpoint, "choosing a class that matches access frequency" is what is asked.
+
+## 4. Mini Questions (15 min, answers below)
+
+**Q1**: You want to store per-user session information. You fetch items one at a time by key, and millisecond-level latency is required. Access is irregular with large load swings. Which do you choose, DynamoDB or Aurora? Explain including the capacity mode.
+
+**Q2**: In an orders table (DynamoDB), you set the partition key to "order date." If orders concentrate on a particular day, what happens? How do you fix it?
+
+**Q3**: You want to store log files in S3. For the most recent 30 days they are referenced often, but after that only a few times a year. You want to delete them after 5 years. How do you combine storage classes and lifecycle rules? Explain including the retrieval-fee pitfall.
+
+### Answers and Explanations
+
+- **A1**: Choose DynamoDB, because the access pattern fetches items one at a time by key and millisecond latency is required. Use on-demand for the capacity mode. Because access is irregular with large load swings, provisioned—which sets capacity in advance—makes it hard to set capacity matching the swings. Aurora is the choice when flexible SQL search or transactions are needed, and does not fit this requirement. Also use TTL for session expiry management.
+- **A2**: A hot partition occurs. Access concentrates on the partition with the same order-date value, hitting that partition's limits (3,000 RCU/sec reads, 1,000 WCU/sec writes, 10 GB) and causing throttling. The fix is to distribute the partition key. Example: partition key = customer ID (or order ID), sort key = order date/time. If you want to search by date, create an index with a GSI keyed on "order date." Choose a partition key value over which "access spreads evenly."
+- **A3**: Start in S3 Standard, use lifecycle rules to transition to S3 Standard-IA (or Intelligent-Tiering) after 30 days, transition to S3 Glacier Flexible Retrieval after 90 days, and delete (expire) after 5 years. If access frequency is unpredictable, you could also leave it to Intelligent-Tiering. The pitfall is the Glacier family's minimum storage durations (90 days for Flexible Retrieval, 180 days for Deep Archive) and retrieval fees. Deleting or retrieving after a short period costs more in retrieval fees than the storage savings. Do not put frequently retrieved data in the Glacier family.
+
+## 5. Reflection Notes (remaining time)
+
+- Write today's three-line summary in your own words (example: "Fetch by key = DynamoDB / search with SQL = Aurora/RDS / store files = S3. Choose the storage class by access frequency").
+- Weekend hands-on preparation notes (verification items):
+  - [ ] Decided the S3 bucket and DynamoDB table (what the partition key will be).
+  - [ ] Confirmed whether the Lambda processing will be idempotent (whether to use conditional writes).
+  - [ ] Can state the reason for choosing Step Functions Standard (execution history is easy to see, exactly-once execution).
+  - [ ] Confirmed that the budget alert is enabled (`week1-hands-on-budget-setup.md`).
+- Cleanup: Delete resources created in the hands-on when finished and confirm in Cost Explorer (see the budget alert sheet).
+
+## Related
+
+- Weekly plan: `week3-kickoff.md` (Fri 11/27 is DynamoDB and S3; the weekend is the serverless pipeline hands-on)
+- Day 1 sheet: `week3-day1-lambda-serverless.md` (Lambda's 15-minute limit, networking for Lambda in a VPC, VPC endpoints)
+- Day 2 sheet: `week3-day2-ecs-eks-fargate.md` (long-running/always-on workloads go to ECS/Fargate)
+- Day 3 sheet: `week3-day3-stepfunctions-eventbridge-sqs-sns.md` (Step Functions Retry/Catch, idempotency, SQS/SNS)
+- Day 4 sheet: `week3-day4-aurora-rds.md` (Aurora/RDS, Multi-AZ and read replicas, Serverless v2, Global Database)
+- Weekend hands-on runbook: `week3-weekend-hands-on-runbook.md` (verification steps and cleanup checklist for S3 → Step Functions → Lambda → DynamoDB)
+- Budget alert: `week1-hands-on-budget-setup.md` (guardrails before the hands-on, cleanup checklist)
+- Passing score: 720/1000 (reconfirm in the official guide at booking). Exam fee 300 USD; the SAA 50% voucher expiry has not been reported. Domain scores from the diagnostic test have also not been reported, so we are proceeding in the default order.
+
+</div>
+
+<script>
+(function(){var k='sap-lang';function apply(m){document.querySelectorAll('.lang-ja').forEach(function(e){e.style.display=(m==='en')?'none':'block'});document.querySelectorAll('.lang-en').forEach(function(e){e.style.display=(m==='ja')?'none':'block'});document.querySelectorAll('.lang-toggle button').forEach(function(b){b.classList.toggle('active',b.dataset.lang===m)});try{localStorage.setItem(k,m)}catch(e){}}var saved='ja';try{saved=localStorage.getItem(k)||'ja'}catch(e){}document.querySelectorAll('.lang-toggle button').forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.lang)})});apply(saved);})();
+</script>
