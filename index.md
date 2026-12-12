@@ -48,6 +48,18 @@ SAA取得済み・実務経験少なめの前提で、SAP-C03（2026-11-17〜）
 | [week4-day3-network-security.md](week4-day3-network-security.md) | Day 3（12/2）：ネットワークセキュリティ — WAF、Shield、Firewall Manager、VPCエンドポイント |
 | [week4-day4-detection-audit.md](week4-day4-detection-audit.md) | Day 4（12/3）：検出と監査 — CloudTrail、Config、GuardDuty、Security Hub |
 | [week4-day5-compliance-governance.md](week4-day5-compliance-governance.md) | Day 5（12/4）：コンプライアンスとガバナンスの総仕上げ — Control Tower、Audit Manager、Artifact、週末ハンズオンの準備メモ |
+| [week4-weekend-hands-on-runbook.md](week4-weekend-hands-on-runbook.md) | 週末ハンズオン・ランブック（12/5〜6 KMS暗号化S3＋最小権限IAM＋Config検出）— 検証手順と片付けチェックリスト |
+
+### 第5週（12/7〜13）：分野①②の統合 — 判断の軸を固める
+
+| シート | 内容 |
+| --- | --- |
+| [week5-kickoff.md](week5-kickoff.md) | 第5週キックオフ — 分野①②インプットの最終週、マルチアカウント＋データ＋コンピュート＋防御の統合、週末はチェックポイントの口頭再現と診断10問の解き直し |
+| [week5-day1-multi-account-network.md](week5-day1-multi-account-network.md) | Day 1（12/7）：マルチアカウント＋ネットワークの統合設計 — OU設計、共有サービスアカウント、Transit Gateway／VPCピアリング／PrivateLinkの使い分け |
+| [week5-day2-data-architecture-decisions.md](week5-day2-data-architecture-decisions.md) | Day 2（12/8）：データアーキテクチャの意思決定 — Aurora／DynamoDB／S3の選び方、マルチリージョン、キャッシュ |
+| [week5-day3-compute-architecture-decisions.md](week5-day3-compute-architecture-decisions.md) | Day 3（12/9）：コンピュートアーキテクチャの意思決定 — Lambda／ECS・EKS／EC2の選び方、スケーリングとコストのトレードオフ |
+| [week5-day4-defense-in-depth.md](week5-day4-defense-in-depth.md) | Day 4（12/10）：防御の深さ — 公開Webアプリの1シナリオで、WAF／Shield → ネットワーク → IAM → KMS → 検出・記録まで通す |
+| [week5-day5-domains-1-2-review.md](week5-day5-domains-1-2-review.md) | Day 5（12/11）：分野①②の総仕上げ — 統合シナリオ問題と自己採点、弱点メモの作成、週末の総仕上げ計画 |
 
 ## 進め方
 
