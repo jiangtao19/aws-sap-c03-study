@@ -71,6 +71,18 @@ SAA取得済み・実務経験少なめの前提で、SAP-C03（2026-11-17〜）
 | [week5-day4-defense-in-depth.md](week5-day4-defense-in-depth.md) | Day 4（12/10）：防御の深さ — 公開Webアプリの1シナリオで、WAF／Shield → ネットワーク → IAM → KMS → 検出・記録まで通す |
 | [week5-day5-domains-1-2-review.md](week5-day5-domains-1-2-review.md) | Day 5（12/11）：分野①②の総仕上げ — 統合シナリオ問題と自己採点、弱点メモの作成、週末の総仕上げ計画 |
 
+### 第6週（12/14〜20）：分野⑤運用上の優秀性とオートメーション
+
+| シート | 内容 |
+| --- | --- |
+| [week6-kickoff.md](week6-kickoff.md) | 第6週キックオフ — 分野⑤を1週間で通す：IaC、CI/CD、DevSecOps、可観測性、運用自動化、週末は検出→自動修復→証跡の小さなハンズオン |
+| [week6-day1-iac-decisions.md](week6-day1-iac-decisions.md) | Day 1（12/14）：IaCの意思決定 — CloudFormation／CDK／Terraform、StackSetsのマルチアカウント展開、drift検出とConfig、SCPとの役割分担 |
+| [week6-day2-cicd-safe-deployment.md](week6-day2-cicd-safe-deployment.md) | Day 2（12/15）：CI/CDと安全なデプロイ — マルチアカウントパイプライン、blue/green・canary・rollingの使い分け、自動ロールバック条件 |
+| [week6-day3-devsecops.md](week6-day3-devsecops.md) | Day 3（12/16）：DevSecOps — shift-leftとセキュリティゲートの配置、Inspector／ECRスキャンと重大度ゲート、アーティファクト署名とサプライチェーン、予防・検出・証跡の三層 |
+| [week6-day4-observability.md](week6-day4-observability.md) | Day 4（12/17）：可観測性 — メトリクス・ログ・トレースの役割分担、CloudWatchと複合アラーム・異常検出、X-Ray／ADOTとサンプリング、Synthetics／RUM、Application SignalsとSLO／エラーバジェット、マルチアカウント集約 |
+| [week6-day5-operations-automation.md](week6-day5-operations-automation.md) | Day 5（12/18）：運用自動化 — 制御付き自動化の5点セット（blast radius制限・サーキットブレーカー・バックオフ／冪等性・承認・証跡）、SSM Automation runbookとEventBridge駆動の自動修復、実行基盤の使い分け、Service Quotas、予測スケーリング、週末ハンズオンの準備メモ |
+| [week6-weekend-hands-on-runbook.md](week6-weekend-hands-on-runbook.md) | 週末ハンズオン・ランブック（12/19〜20 未アタッチSGの無制限SSHをConfigで検出→SSM Automation runbookで自動修復→証跡、承認・サーキットブレーカー・EventBridge配線）— 検証手順と片付けチェックリスト |
+
 ## 進め方
 
 - 各Dayシートは60分フォーマット（読む＋問題＋振り返り）です。
@@ -143,6 +155,18 @@ Study notes aimed at passing SAP-C03 (from 2026-11-17), written from the standpo
 | [week5-day3-compute-architecture-decisions.md](week5-day3-compute-architecture-decisions.md) | Day 3 (12/9): Compute architecture decisions — how to choose among Lambda / ECS·EKS / EC2, scaling and cost trade-offs |
 | [week5-day4-defense-in-depth.md](week5-day4-defense-in-depth.md) | Day 4 (12/10): Defense in depth — one public web app scenario, from WAF / Shield → networking → IAM → KMS → detection and recording |
 | [week5-day5-domains-1-2-review.md](week5-day5-domains-1-2-review.md) | Day 5 (12/11): Domains ①② wrap-up — integrated scenario questions and self-scoring, creating weakness notes, weekend wrap-up plan |
+
+### Week 6 (12/14–20): Domain ⑤ Operational excellence and automation
+
+| Sheet | Contents |
+| --- | --- |
+| [week6-kickoff.md](week6-kickoff.md) | Week 6 kickoff — covering Domain 5 in one week: IaC, CI/CD, DevSecOps, observability, operations automation; weekend: a small detect → auto-remediate → audit trail hands-on |
+| [week6-day1-iac-decisions.md](week6-day1-iac-decisions.md) | Day 1 (12/14): IaC decisions — CloudFormation / CDK / Terraform, multi-account rollout with StackSets, drift detection and Config, division of roles with SCPs |
+| [week6-day2-cicd-safe-deployment.md](week6-day2-cicd-safe-deployment.md) | Day 2 (12/15): CI/CD and safe deployment — multi-account pipelines, choosing among blue/green, canary, and rolling, automatic rollback conditions |
+| [week6-day3-devsecops.md](week6-day3-devsecops.md) | Day 3 (12/16): DevSecOps — shift-left and security gate placement, Inspector/ECR scanning and severity gates, artifact signing and supply chain, the three layers of prevention, detection, and audit trail |
+| [week6-day4-observability.md](week6-day4-observability.md) | Day 4 (12/17): Observability — division of labor among metrics, logs, and traces; CloudWatch with composite alarms and anomaly detection; X-Ray/ADOT and sampling; Synthetics/RUM; Application Signals with SLOs and error budgets; multi-account aggregation |
+| [week6-day5-operations-automation.md](week6-day5-operations-automation.md) | Day 5 (12/18): Operations automation — the five-piece set of controlled automation (blast radius limits, circuit breaker, backoff/idempotency, approval, audit trail); SSM Automation runbooks and EventBridge-driven auto-remediation; execution-substrate selection; Service Quotas; predictive scaling; preparation notes for the weekend hands-on |
+| [week6-weekend-hands-on-runbook.md](week6-weekend-hands-on-runbook.md) | Weekend hands-on runbook (12/19–20: detect unrestricted SSH on an unattached SG with Config → auto-remediate with an SSM Automation runbook → audit trail, plus approval, circuit breaker, and EventBridge wiring) — verification steps and cleanup checklist |
 
 ## How this works
 
