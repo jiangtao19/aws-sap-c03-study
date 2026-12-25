@@ -83,6 +83,18 @@ SAA取得済み・実務経験少なめの前提で、SAP-C03（2026-11-17〜）
 | [week6-day5-operations-automation.md](week6-day5-operations-automation.md) | Day 5（12/18）：運用自動化 — 制御付き自動化の5点セット（blast radius制限・サーキットブレーカー・バックオフ／冪等性・承認・証跡）、SSM Automation runbookとEventBridge駆動の自動修復、実行基盤の使い分け、Service Quotas、予測スケーリング、週末ハンズオンの準備メモ |
 | [week6-weekend-hands-on-runbook.md](week6-weekend-hands-on-runbook.md) | 週末ハンズオン・ランブック（12/19〜20 未アタッチSGの無制限SSHをConfigで検出→SSM Automation runbookで自動修復→証跡、承認・サーキットブレーカー・EventBridge配線）— 検証手順と片付けチェックリスト |
 
+### 第7週（12/21〜27）：分野④回復力・移行・事業継続性
+
+| シート | 内容 |
+| --- | --- |
+| [week7-kickoff.md](week7-kickoff.md) | 第7週キックオフ — RTO/RPOからバックアップ／DR方式とコストを逆算する週、週末は実測RTO/RPOを計る小さなDR演習 |
+| [week7-day1-rto-rpo-backup-design.md](week7-day1-rto-rpo-backup-design.md) | Day 1（12/21）：RTO/RPOとバックアップ設計 — AWS Backup、Vault Lock、クロスリージョン／クロスアカウントコピー、復元テスト |
+| [week7-day2-multi-region-dr.md](week7-day2-multi-region-dr.md) | Day 2（12/22）：マルチリージョンDR4方式 — Backup & Restore／Pilot Light／Warm Standby／Multi-Site Active-Active、データ層と切替 |
+| [week7-day3-migration-decisions.md](week7-day3-migration-decisions.md) | Day 3（12/23）：移行の意思決定 — 7つのR、MGN、DMS＋CDCとSCT、DataSyncとSnowball Edgeの境目 |
+| [week7-day4-resilience-validation-fis-gameday.md](week7-day4-resilience-validation-fis-gameday.md) | Day 4（12/24）：回復力の検証 — FISとGameDay、仮説・停止条件・blast radius、検証段階と証拠 |
+| [week7-day5-business-continuity-integration.md](week7-day5-business-continuity-integration.md) | Day 5（12/25）：事業継続の統合判断 — BIAと階層分け、要件→方式→コスト→切替→検証、劣化運転、分野③への橋渡し |
+| [week7-weekend-dr-exercise-runbook.md](week7-weekend-dr-exercise-runbook.md) | 週末（12/26〜27）：DR演習ランブック — S3バージョニング＋CRRで複製遅延・復元・切替を実測し、要件の階層に当てはめる |
+
 ## 進め方
 
 - 各Dayシートは60分フォーマット（読む＋問題＋振り返り）です。
@@ -167,6 +179,18 @@ Study notes aimed at passing SAP-C03 (from 2026-11-17), written from the standpo
 | [week6-day4-observability.md](week6-day4-observability.md) | Day 4 (12/17): Observability — division of labor among metrics, logs, and traces; CloudWatch with composite alarms and anomaly detection; X-Ray/ADOT and sampling; Synthetics/RUM; Application Signals with SLOs and error budgets; multi-account aggregation |
 | [week6-day5-operations-automation.md](week6-day5-operations-automation.md) | Day 5 (12/18): Operations automation — the five-piece set of controlled automation (blast radius limits, circuit breaker, backoff/idempotency, approval, audit trail); SSM Automation runbooks and EventBridge-driven auto-remediation; execution-substrate selection; Service Quotas; predictive scaling; preparation notes for the weekend hands-on |
 | [week6-weekend-hands-on-runbook.md](week6-weekend-hands-on-runbook.md) | Weekend hands-on runbook (12/19–20: detect unrestricted SSH on an unattached SG with Config → auto-remediate with an SSM Automation runbook → audit trail, plus approval, circuit breaker, and EventBridge wiring) — verification steps and cleanup checklist |
+
+### Week 7 (12/21–27): Domain ④ Resilience, migration, and business continuity
+
+| Sheet | Contents |
+| --- | --- |
+| [week7-kickoff.md](week7-kickoff.md) | Week 7 kickoff — working backward from RTO/RPO to backup/DR strategy and cost; weekend: a small DR exercise measuring actual RTO/RPO |
+| [week7-day1-rto-rpo-backup-design.md](week7-day1-rto-rpo-backup-design.md) | Day 1 (12/21): RTO/RPO and backup design — AWS Backup, Vault Lock, cross-Region/cross-account copies, restore testing |
+| [week7-day2-multi-region-dr.md](week7-day2-multi-region-dr.md) | Day 2 (12/22): The four multi-Region DR strategies — Backup & Restore / Pilot Light / Warm Standby / Multi-Site Active-Active, data layer and switchover |
+| [week7-day3-migration-decisions.md](week7-day3-migration-decisions.md) | Day 3 (12/23): Migration decisions — the 7 Rs, MGN, DMS + CDC and SCT, the DataSync vs. Snowball Edge line |
+| [week7-day4-resilience-validation-fis-gameday.md](week7-day4-resilience-validation-fis-gameday.md) | Day 4 (12/24): Validating resilience — FIS and GameDays, hypothesis, stop conditions, blast radius, validation stages and evidence |
+| [week7-day5-business-continuity-integration.md](week7-day5-business-continuity-integration.md) | Day 5 (12/25): Integrated business-continuity judgment — BIA and tiering, requirements → strategy → cost → switchover → validation, degraded mode, bridge to Domain 3 |
+| [week7-weekend-dr-exercise-runbook.md](week7-weekend-dr-exercise-runbook.md) | Weekend (12/26–27): DR exercise runbook — measure replication lag, restore, and switchover with S3 Versioning + CRR, then judge against the requirement tiers |
 
 ## How this works
 
